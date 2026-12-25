@@ -17,12 +17,12 @@ start(){
 start
 python3 - <<'PY'
 import urllib.request,urllib.error,json
-for path in ['products','products/994001','products/994001/cover','categories','merchants','merchants/catalog-ci-merchant','stores','stores/994001']:
+for path in ['products','products/994001','products/994001/cover','products/994001/media/1','categories','merchants','merchants/catalog-ci-merchant','stores','stores/994001']:
     try: urllib.request.urlopen('http://127.0.0.1:18765/api/app/v1/'+path,timeout=10)
     except urllib.error.HTTPError as e:
         assert e.code==503 and json.load(e)['code']=='CAPABILITY_DISABLED',path
     else: raise AssertionError(path)
-print('C02 default closed: 8 HTTP checks')
+print('C02 default closed: 9 HTTP checks')
 PY
 kill "$pid"; wait "$pid" 2>/dev/null || true; pid=''
 # Dedicated synthetic fixture, isolated CI DB only.

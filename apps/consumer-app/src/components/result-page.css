@@ -215,3 +215,102 @@
     margin: 0 auto;
   }
 }
+
+/* VE_DIALOG_V5: 支付结果统一视觉 */
+
+.result-body {
+  padding: 36px 24px 28px;
+  padding-bottom: calc(
+    28px + env(safe-area-inset-bottom,0px)
+  );
+  border-radius: 24px 24px 0 0;
+  background: #fff;
+}
+
+.result-icon,
+.result-icon-fallback {
+  width: 84px;
+  height: 84px;
+}
+
+.result-title {
+  margin-top: 18px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.result-amount-row {
+  margin-top: 24px;
+  color: #e60012;
+  align-items: baseline;
+}
+
+.result-currency {
+  font-size: 22px;
+  padding-bottom: 0;
+}
+
+.result-amount {
+  font-size: 44px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.result-order {
+  margin-top: 24px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #666;
+}
+
+.result-message {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: #777;
+}
+
+.result-note {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.result-actions {
+  margin-top: 32px;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.result-page .result-button {
+  min-height: 48px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.result-page .result-view {
+  border: 1px solid #e5e5e5;
+  background: #fff;
+  color: #333;
+}
+
+.result-page .result-home {
+  background: linear-gradient(
+    110deg,#ff2637,#e60012
+  );
+  color: #fff;
+}
+
+.result-page .result-retry {
+  min-height: 44px;
+  border-radius: 999px;
+  background: #e60012;
+  color: #fff;
+}
+

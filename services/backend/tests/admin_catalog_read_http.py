@@ -50,7 +50,7 @@ assert search(keyword='CI-EXPANDED-A')['items']==[first]
 assert search(keyword="' OR 1=1 --")['total']==0
 assert search(keyword='CI Expanded',merchant_public_id='ci-shop-a')['total']==2
 assert search(keyword='CI Expanded',merchant_public_id='ci-shop-b')['items']==[other]
-assert search(keyword='CI Expanded',category_id='101')['total']==2
+assert search(keyword='CI Expanded',category_id='703')['items']==[first]
 assert search(keyword='CI Expanded',platform_category_id='703')['items']==[first]
 assert search(keyword='CI Expanded',brand_id=first['brand_id'])['items']==[first]
 assert search(keyword='CI Expanded',merchant_public_id='ci-shop-b',brand_id=first['brand_id'])['total']==0

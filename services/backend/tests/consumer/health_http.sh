@@ -11,6 +11,11 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$backend_dir"
+export CONSUMER_AUTH_ENABLED=0
+export CONSUMER_CATALOG_ENABLED=0
+export CONSUMER_CART_ENABLED=0
+export CONSUMER_CHECKOUT_PREVIEW_ENABLED=0
+export CONSUMER_ORDER_TRANSACTION_ENABLED=0
 port="${CONSUMER_API_TEST_PORT:-18762}"
 php -S "127.0.0.1:${port}" -t public ../tests/router.php >"$work/server.log" 2>&1 &
 pid=$!

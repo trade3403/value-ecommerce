@@ -55,6 +55,148 @@ final class ConsumerMessagingController
         return ['updated'=>(string)$q->rowCount()];
     }
 
+    private static function uuid(): string
+    {
+        $b = random_bytes(16);
+        $b[6] = chr((ord($b[6]) & 15) | 64);
+        $b[8] = chr((ord($b[8]) & 63) | 128);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+    }
+
+    /** @return array{merchant_id:string}|null */
+    private static function resolveMerchant(\PDO $db, array $body): ?array
+    {
+        if (isset($body['store_id'])) {
+            $storeId = (string) $body['store_id'];
+            if (!preg_match('/\A[1-9][0-9]{0,19}\z/D', $storeId)) {
+                throw new \InvalidArgumentException('INVALID_REQUEST');
+            }
+            $q = $db->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM stores WHERE id=CAST(? AS UNSIGNED) AND status=1 AND closed_at IS NULL');
+            $q->execute([$storeId]);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+            return count($rows) === 1 ? $rows[0] : null;
+        }
+        if (isset($body['product_id'])) {
+            $productId = (string) $body['product_id'];
+            if (!preg_match('/\A[1-9][0-9]{0,19}\z/D', $productId)) {
+                throw new \InvalidArgumentException('INVALID_REQUEST');
+            }
+            $q = $db->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM products WHERE id=CAST(? AS UNSIGNED)');
+            $q->execute([$productId]);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+            return count($rows) === 1 ? $rows[0] : null;
+        }
+        if (isset($body['merchant_public_id'])) {
+            $public = (string) $body['merchant_public_id'];
+            if (!preg_match('/\A[A-Za-z0-9_-]{1,36}\z/D', $public)) {
+                throw new \InvalidArgumentException('INVALID_REQUEST');
+            }
+            $q = $db->prepare('SELECT CAST(id AS CHAR) AS merchant_id FROM merchants WHERE public_id=? AND status=1');
+            $q->execute([$public]);
+            $row = $q->fetch(\PDO::FETCH_ASSOC);
+            return $row === false ? null : $row;
+        }
+        throw new \InvalidArgumentException('INVALID_REQUEST');
+    }
+
+    /**
+     * Open or reuse a two-party conversation with the merchant owner.
+     * Gated by CONSUMER_CHAT_SEND_ENABLED. Does not send a message.
+     */
+    public static function open(Request $request): Response
+    {
+        if (getenv('CONSUMER_CHAT_SEND_ENABLED') !== '1') {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $db = $ctx['db'];
+        $actor = (string) $ctx['session']['user_id'];
+        try {
+            $type = strtolower(trim(explode(';', (string) $request->header('content-type', ''))[0]));
+            $raw = $request->getContent();
+            if ($request->get(false) !== [] || $type !== 'application/json' || strlen($raw) > 2048) {
+                throw new \InvalidArgumentException('INVALID_REQUEST');
+            }
+            $body = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
+            if (!is_array($body) || array_is_list($body)
+                || array_diff(array_keys($body), ['store_id', 'product_id', 'merchant_public_id']) !== []
+                || count(array_intersect(['store_id', 'product_id', 'merchant_public_id'], array_keys($body))) !== 1) {
+                throw new \InvalidArgumentException('INVALID_REQUEST');
+            }
+            foreach (['store_id', 'product_id', 'merchant_public_id'] as $key) {
+                if (isset($body[$key]) && !is_string($body[$key]) && !is_int($body[$key])) {
+                    throw new \InvalidArgumentException('INVALID_REQUEST');
+                }
+                if (isset($body[$key])) {
+                    $body[$key] = (string) $body[$key];
+                }
+            }
+            $db->exec("SET time_zone='+00:00'");
+            $db->beginTransaction();
+            if (!ConsumerAuthService::recheckConsumerSession($db, $request, $actor)) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED', 401);
+            }
+            $lock = $db->prepare('SELECT id FROM users WHERE id=? AND status=1 FOR UPDATE');
+            $lock->execute([$actor]);
+            if ($lock->fetchColumn() === false) {
+                throw new \DomainException('FORBIDDEN');
+            }
+            $merchant = self::resolveMerchant($db, $body);
+            if ($merchant === null) {
+                throw new \DomainException('NOT_FOUND');
+            }
+            $ownerQ = $db->prepare("SELECT CAST(mm.user_id AS CHAR) AS user_id FROM merchant_members mm JOIN roles r ON r.id=mm.role_id JOIN users u ON u.id=mm.user_id AND u.status=1 WHERE mm.merchant_id=CAST(? AS UNSIGNED) AND r.scope='merchant' AND r.code='merchant-owner' ORDER BY mm.user_id LIMIT 1");
+            $ownerQ->execute([$merchant['merchant_id']]);
+            $owner = $ownerQ->fetchColumn();
+            if ($owner === false) {
+                throw new \DomainException('NOT_FOUND');
+            }
+            $owner = (string) $owner;
+            if ($owner === $actor) {
+                throw new \DomainException('FORBIDDEN');
+            }
+            $existing = $db->prepare('SELECT c.public_id FROM app_private_conversations c JOIN app_private_members a ON a.conversation_id=c.id AND a.user_id=? JOIN app_private_members b ON b.conversation_id=c.id AND b.user_id=? WHERE (SELECT COUNT(*) FROM app_private_members m WHERE m.conversation_id=c.id)=2 ORDER BY c.id DESC LIMIT 1 FOR UPDATE');
+            $existing->execute([$actor, $owner]);
+            $public = $existing->fetchColumn();
+            if ($public === false) {
+                $public = self::uuid();
+                $ins = $db->prepare('INSERT INTO app_private_conversations(public_id,creator_user_id,created_at) VALUES(?,?,UTC_TIMESTAMP())');
+                $ins->execute([$public, $actor]);
+                $cid = $db->lastInsertId();
+                $mem = $db->prepare('INSERT INTO app_private_members(conversation_id,user_id,joined_at) VALUES(?,?,UTC_TIMESTAMP())');
+                $mem->execute([$cid, $actor]);
+                $mem->execute([$cid, $owner]);
+            }
+            $db->commit();
+            return json(['data' => ['public_id' => (string) $public]])->header(['Cache-Control' => 'no-store']);
+        } catch (\JsonException) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            return self::error('INVALID_REQUEST', 422);
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $code = ($e instanceof \DomainException || $e instanceof \InvalidArgumentException) ? $e->getMessage() : 'SERVICE_UNAVAILABLE';
+            $status = match ($code) {
+                'INVALID_REQUEST' => 422,
+                'NOT_FOUND' => 404,
+                'FORBIDDEN' => 403,
+                'CAPABILITY_DISABLED' => 503,
+                default => 503,
+            };
+            if ($status === 503 && $code !== 'CAPABILITY_DISABLED') {
+                $code = 'SERVICE_UNAVAILABLE';
+            }
+            return self::error($code, $status);
+        }
+    }
+
     /**
      * Member-only send into an existing two-party conversation via AppMessagingWrite.
      * Default off CONSUMER_CHAT_SEND_ENABLED. Does not create conversations or publish notices.
@@ -141,7 +283,7 @@ final class ConsumerMessagingController
             if ($action==='disabled') throw new \DomainException('CAPABILITY_DISABLED');
             $p=$request->get(false);
             $allowed=match($action) {
-                'inbox'=>['page','page_size','unread_only'],
+                'inbox'=>['page','page_size','unread_only','category'],
                 'conversations'=>['page','page_size'],
                 'history'=>['before','page_size'],
                 default=>[],
@@ -153,8 +295,33 @@ final class ConsumerMessagingController
             if (!in_array($only,['0','1'],true)) throw new \InvalidArgumentException('INVALID_REQUEST');
             $db->exec("SET time_zone='+00:00'");
             $db->beginTransaction();
+
+            // Synchronize only the authenticated buyer's committed events.
+            if (in_array($action,[
+                'inbox','unread','read_all_notices'
+            ],true)) {
+                require_once dirname(__DIR__).'/OrderNotificationSync.php';
+                $db->exec('SAVEPOINT order_notice_sync');
+                try {
+                    \app\OrderNotificationSync::sync($db,$actor);
+                    $db->exec('RELEASE SAVEPOINT order_notice_sync');
+                } catch (\Throwable $syncError) {
+                    $db->exec('ROLLBACK TO SAVEPOINT order_notice_sync');
+                    $db->exec('RELEASE SAVEPOINT order_notice_sync');
+                    error_log('Order notification sync failed: '.get_class($syncError));
+                    if ($action === 'inbox' && ($p['category']??'all') === 'order') {
+                        throw new \DomainException('SERVICE_UNAVAILABLE');
+                    }
+                }
+            }
+
             $data=match($action) {
-                'inbox'=>AppMessagingService::inbox($db,$actor,$page,$size,$only==='1'),
+                'inbox'=>AppMessagingService::inbox(
+                    $db,$actor,$page,$size,$only==='1',
+                    is_string($p['category']??'all')
+                        ? ($p['category']??'all')
+                        : throw new \InvalidArgumentException('INVALID_REQUEST')
+                ),
                 'notice'=>AppMessagingService::notification($db,$actor,self::key($request->route('id'))),
                 'read_notice'=>AppMessagingService::readNotification($db,$actor,self::key($request->route('id'))),
                 'conversations'=>AppMessagingService::conversations($db,$actor,$page,$size),

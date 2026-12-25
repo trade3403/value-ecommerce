@@ -19,12 +19,25 @@ try {
     $db->exec("INSERT INTO app_private_members(conversation_id,user_id,joined_at) VALUES(1,990001,'2026-01-01 00:00:00'),(1,990002,'2026-01-02 00:00:00'),(2,990003,'2026-01-01 00:00:00')");
     $db->exec("INSERT INTO app_private_messages(id,public_id,conversation_id,sender_user_id,request_key,body_text,created_at) VALUES(1,'service-msg-old',1,990001,'old','Before join','2026-01-01 00:00:00'),(2,'service-msg-a',1,990001,'a','Hello','2026-01-03 00:00:00'),(3,'service-msg-b',1,990002,'b','Reply','2026-01-03 00:00:00'),(9007199254740993,'service-msg-large',1,990001,'large','Large ID','2026-01-03 00:00:00'),(9007199254740994,'service-msg-c',2,990003,'c','Other','2026-01-03 00:00:00')");
     $db->exec("INSERT INTO app_private_message_receipts(conversation_id,message_id,user_id,read_at) VALUES(1,2,990002,'2026-01-04 00:00:00')");
-    check(Msg::unread($db,$a)===['notifications'=>'1','private_messages'=>'1'],'A counts');
-    check(Msg::unread($db,$b)===['notifications'=>'1','private_messages'=>'1'],'B counts exclude own and prejoin');
-    check(Msg::unread($db,$c)===['notifications'=>'0','private_messages'=>'0'],'C counts');
+    check(Msg::unread($db,$a)===['notifications'=>'1','private_messages'=>'1','system_notifications'=>'1','order_notifications'=>'0'],'A counts');
+    check(Msg::unread($db,$b)===['notifications'=>'1','private_messages'=>'1','system_notifications'=>'1','order_notifications'=>'0'],'B counts exclude own and prejoin');
+    check(Msg::unread($db,$c)===['notifications'=>'0','private_messages'=>'0','system_notifications'=>'0','order_notifications'=>'0'],'C counts');
     reject(fn()=>Msg::unread($db,$disabled),'FORBIDDEN');
     reject(fn()=>Msg::unread($db,'999999'),'FORBIDDEN');
     reject(fn()=>Msg::unread($db,'18446744073709551616'),'INVALID_REQUEST');
+
+    check(
+        Msg::inbox($db,$a,1,20,false,'system')['total']==='2',
+        'system category'
+    );
+    check(
+        Msg::inbox($db,$a,1,20,false,'order')['total']==='0',
+        'order category excludes system notices'
+    );
+    reject(
+        fn()=>Msg::inbox($db,$a,1,20,false,'invalid'),
+        'INVALID_REQUEST'
+    );
     $p=Msg::inbox($db,$a,1,1);
     check($p['total']==='2'&&$p['items'][0]['public_id']==='service-notice-b','stable inbox first page');
     check(!array_key_exists('body_text',$p['items'][0])&&!array_key_exists('id',$p['items'][0]),'list projection');

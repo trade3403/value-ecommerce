@@ -7,11 +7,17 @@ use DomainException;
 use InvalidArgumentException;
 
 /**
- * Read-only local-life public projection.
- * Distance remains null until location policy is confirmed.
+ * Local-life public projection.
+ * Trade mode comes from admin config; distance stays null when location_mode=off.
  */
 final class LocalLifePublicRead
 {
+    private static function cfg(PDO $db): array
+    {
+        require_once __DIR__.'/LocalLifeOps.php';
+        return LocalLifeOps::readConfig($db);
+    }
+
     private static function q(PDO $db, string $sql, array $args = []): \PDOStatement
     {
         $s = $db->prepare($sql);
@@ -56,9 +62,12 @@ final class LocalLifePublicRead
             "SELECT category_code AS id,label,icon_code AS icon,sort_order
              FROM local_life_categories WHERE visibility=1 ORDER BY sort_order ASC,id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
+        $cfg = self::cfg($db);
         return [
             'items' => $items,
-            'distance_policy_confirmed' => false,
+            'distance_policy_confirmed' => $cfg['location_mode'] === 'optional',
+            'trade_mode' => $cfg['trade_mode'],
+            'enabled' => $cfg['enabled'],
             'source' => 'local_life_public',
         ];
     }
@@ -93,6 +102,7 @@ final class LocalLifePublicRead
         $items = self::q(
             $db,
             'SELECT s.public_id,c.category_code AS category_id,s.title,s.description,s.cover_object_key,
+                    CAST(s.price_cents AS CHAR) AS price_cents, s.trade_mode AS service_trade_mode,
                     CAST(s.merchant_id AS CHAR) AS merchant_id,CAST(s.store_id AS CHAR) AS store_id,
                     st.latitude,st.longitude,s.published_at
              FROM local_life_services s
@@ -101,10 +111,12 @@ final class LocalLifePublicRead
              '.$where.' ORDER BY s.published_at DESC,s.id DESC LIMIT '.$size.' OFFSET '.$offset,
             $args
         )->fetchAll(PDO::FETCH_ASSOC);
+        $cfg = self::cfg($db);
         $projected = [];
         foreach ($items as $row) {
-            $projected[] = self::project($row);
+            $projected[] = self::project($row, $cfg);
         }
+        $locOn = $cfg['location_mode'] === 'optional';
         return [
             'items' => $projected,
             'page' => $page,
@@ -112,12 +124,16 @@ final class LocalLifePublicRead
             'total' => $total,
             'category' => $category,
             'keyword' => $keyword,
+            'trade_mode' => $cfg['trade_mode'],
+            'enabled' => $cfg['enabled'],
             'location' => [
                 'authorized' => false,
-                'distance_policy_confirmed' => false,
-                'note' => '定位规则未确认；不计算距离、不伪造公里数。',
+                'distance_policy_confirmed' => $locOn,
+                'note' => $locOn
+                    ? '定位可选：未取得授权前不计算距离。'
+                    : '定位关闭：列表不展示距离。',
             ],
-            'distance_policy_confirmed' => false,
+            'distance_policy_confirmed' => $locOn,
             'source' => 'local_life_public',
         ];
     }
@@ -133,6 +149,7 @@ final class LocalLifePublicRead
         $row = self::q(
             $db,
             "SELECT s.public_id,c.category_code AS category_id,s.title,s.description,s.cover_object_key,
+                    CAST(s.price_cents AS CHAR) AS price_cents, s.trade_mode AS service_trade_mode,
                     CAST(s.merchant_id AS CHAR) AS merchant_id,CAST(s.store_id AS CHAR) AS store_id,
                     st.latitude,st.longitude,s.published_at
              FROM local_life_services s
@@ -144,30 +161,42 @@ final class LocalLifePublicRead
         if (!$row) {
             throw new DomainException('NOT_FOUND');
         }
-        $out = self::project($row);
-        $out['distance_policy_confirmed'] = false;
+        $cfg = self::cfg($db);
+        $out = self::project($row, $cfg);
+        $out['distance_policy_confirmed'] = $cfg['location_mode'] === 'optional';
+        $out['trade_mode'] = $cfg['trade_mode'];
+        $out['enabled'] = $cfg['enabled'];
         $out['source'] = 'local_life_public';
         return $out;
     }
 
-    private static function project(array $row): array
+    private static function project(array $row, array $cfg): array
     {
+        require_once __DIR__.'/LocalLifeOps.php';
+        $priceCents = $row['price_cents'] ?? null;
+        $priceDisplay = null;
+        if ($priceCents !== null && $priceCents !== '') {
+            $c = (int)$priceCents;
+            $priceDisplay = sprintf('%d.%02d', intdiv($c, 100), $c % 100);
+        }
+        $action = LocalLifeOps::actionFor(
+            isset($row['service_trade_mode']) && is_string($row['service_trade_mode']) ? $row['service_trade_mode'] : null,
+            $cfg
+        );
         return [
             'public_id' => $row['public_id'],
             'category_id' => $row['category_id'],
             'title' => $row['title'],
             'description' => $row['description'],
             'cover_object_key' => $row['cover_object_key'],
+            'price_cents' => $priceCents !== null && $priceCents !== '' ? (string)(int)$priceCents : null,
+            'price_display' => $priceDisplay,
             'merchant_id' => $row['merchant_id'],
             'store_id' => $row['store_id'],
             'published_at' => $row['published_at'],
             'has_coordinates' => $row['latitude'] !== null && $row['longitude'] !== null,
             'distance_m' => null,
-            'action' => [
-                'available' => false,
-                'label' => '查看服务',
-                'blocked_reason' => '本地生活仅公开投影；交易未授权。',
-            ],
+            'action' => $action,
         ];
     }
 }

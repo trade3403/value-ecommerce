@@ -322,6 +322,18 @@
                             "catalog_brand_name": {
                               "type": "string",
                               "nullable": true
+                            },
+                            "shipping_mode": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "free_shipping": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "warranty_summary": {
+                              "type": "string",
+                              "nullable": true
                             }
                           }
                         },
@@ -757,6 +769,18 @@
                               "nullable": true
                             },
                             "catalog_brand_name": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "shipping_mode": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "free_shipping": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "warranty_summary": {
                               "type": "string",
                               "nullable": true
                             }

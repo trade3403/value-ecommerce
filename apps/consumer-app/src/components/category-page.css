@@ -130,7 +130,7 @@
 .category-side-item {
   position: relative;
   width: 100%;
-  min-height: calc(var(--cr) * 107);
+  min-height: max(48px, calc(var(--cr) * 107));
   padding: 0 calc(var(--cr) * 12);
   display: flex;
   align-items: center;
@@ -163,7 +163,21 @@
 
 .category-side-label {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+
+.category-group + .category-group {
+  margin-top: calc(var(--cr) * 12);
+}
+
+.category-group-title {
+  display: block;
+  margin: 0 0 calc(var(--cr) * 18);
+  font-size: calc(var(--cr) * 30);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--cat-ink);
 }
 
 .category-main {
@@ -201,7 +215,7 @@
 
 .category-image-wrap {
   width: 100%;
-  height: calc(var(--cr) * 178);
+  aspect-ratio: 1 / 1;
   border-radius: calc(var(--cr) * 20);
   background: var(--cat-tile);
   overflow: hidden;

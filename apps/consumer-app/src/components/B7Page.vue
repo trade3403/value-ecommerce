@@ -7,42 +7,42 @@
     </view>
 
     <scroll-view scroll-y class="page-scroll">
-      <view class="demo-note">功能预览 · 具体服务规则与内容待确认</view>
+      <view class="demo-note">{{ demoNote }}</view>
 
       <template v-if="mode === 'merchant'">
         <view class="hero merchant-hero">
-          <view class="hero-copy"><text class="hero-title">商家入驻申请</text><text>申请条件及流程待平台确认</text></view>
+          <view class="hero-copy"><text class="hero-title">商家入驻申请</text><text>材料与审核流程仍待平台定稿</text></view>
           <view class="hero-art"><HomeIcon name="store" /></view>
         </view>
         <view class="card">
-          <view class="card-heading"><view class="heading-icon"><HomeIcon name="store" /></view><text>入驻信息待确认</text></view>
+          <view class="card-heading"><view class="heading-icon"><HomeIcon name="store" /></view><text>入驻说明</text></view>
           <view v-for="item in merchantItems" :key="item" class="list-row">
-            <HomeIcon :name="item === '申请材料待确认' ? 'clip' : item === '准入条件待确认' ? 'coin' : 'task'" />
+            <HomeIcon :name="item === '申请材料待平台定稿' ? 'clip' : item === '准入条件待平台定稿' ? 'coin' : 'task'" />
             <text>{{ item }}</text>
             <HomeIcon class="chevron" name="next" />
           </view>
         </view>
-        <HomeButton class="disabled-action" disabled>申请功能待接入</HomeButton>
+        <HomeButton class="disabled-action" disabled>正式申请待材料定稿后开放</HomeButton>
       </template>
 
       <template v-else-if="mode === 'gifts'">
         <view class="hero gift-hero">
-          <view class="hero-copy"><text class="hero-title">礼包专区</text><text>礼包内容与活动规则待配置</text></view>
+          <view class="hero-copy"><text class="hero-title">礼包专区</text><text>数字权益 · 后台发布消费值/消费券</text></view>
           <view class="hero-art"><HomeIcon name="gift" /></view>
         </view>
         <view class="gift-list">
-          <view v-for="item in giftItems" :key="item" class="gift-card">
+          <view class="gift-card" @click="openGifts">
             <view class="gift-art"><HomeIcon name="gift" /></view>
-            <view class="gift-copy"><text class="gift-title">礼包内容待配置</text><text class="gift-description">{{ item }}</text></view>
+            <view class="gift-copy"><text class="gift-title">进入礼包专区</text><text class="gift-description">查看可领礼包并直接入账</text></view>
             <HomeIcon class="chevron" name="next" />
           </view>
         </view>
-        <HomeButton class="disabled-action" disabled>领取功能待接入</HomeButton>
+        <HomeButton class="disabled-action is-ready" @click="openGifts">打开礼包专区</HomeButton>
       </template>
 
       <template v-else>
         <view class="hero support-hero">
-          <view class="hero-copy"><text class="hero-title">客服中心</text><text>服务渠道待接入</text></view>
+          <view class="hero-copy"><text class="hero-title">客服中心</text><text>工单与渠道仍待接入</text></view>
           <view class="hero-art"><HomeIcon name="headset" /></view>
         </view>
         <view class="support-list">
@@ -61,19 +61,35 @@
 </template>
 
 <script setup>
+import { computed, onMounted } from 'vue'
 import AppTabBar from './AppTabBar.vue'
 import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 
-defineProps({ mode: { type: String, required: true } })
+const props = defineProps({ mode: { type: String, required: true } })
 const titles = { merchant: '商家入驻', gifts: '礼包专区', support: '客服中心' }
-const merchantItems = ['申请材料待确认', '准入条件待确认', '审核流程待确认']
-const giftItems = ['活动规则待确认', '领取条件待确认']
+const demoNote = computed(() => {
+  if (props.mode === 'gifts') return '礼包为数字权益；标题与额度由后台发布，领取后入账。'
+  if (props.mode === 'merchant') return '商家入驻材料与审核细则仍待平台定稿。'
+  return '客服渠道与工单仍待接入。'
+})
+const merchantItems = ['申请材料待平台定稿', '准入条件待平台定稿', '审核流程待平台定稿']
 const supportItems = [
   { title: '在线客服', status: '服务渠道待接入', icon: 'headset' },
   { title: '工单服务', status: '服务渠道待接入', icon: 'task' },
   { title: '帮助与反馈', status: '内容待配置', icon: 'bell' },
 ]
+
+function openGifts() {
+  uni.redirectTo({
+    url: '/pages/gifts/index',
+    fail: () => uni.reLaunch({ url: '/pages/gifts/index' }),
+  })
+}
+
+onMounted(() => {
+  if (props.mode === 'gifts') openGifts()
+})
 
 function back() {
   uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/home/index' }) })
@@ -104,6 +120,7 @@ function back() {
 .list-row > .home-icon:first-child { width: 22px; height: 22px; }
 .chevron { width: 14px; height: 14px; margin-left: auto; transform: rotate(180deg); }
 .disabled-action { display: flex; width: 100%; min-height: 54px; align-items: center; justify-content: center; margin: 14px 0; border-radius: 28px; color: #707070; background: #e5e4e3; font-size: 16px; font-weight: 700; }
+.disabled-action.is-ready { color: #fff; background: var(--brand); }
 .disabled-action[disabled] { opacity: 1; }
 .gift-list, .support-list { display: grid; gap: 10px; }
 .gift-card, .support-card { min-height: 108px; display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: #fff; }

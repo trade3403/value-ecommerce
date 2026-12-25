@@ -1,11 +1,13 @@
+import {formatUtcTime,isTimeField} from './datetime.mjs';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Button,Card,Descriptions,Form,Input,Space,Spin,Table,Tag} from 'antd';
 import {api} from './api.mjs';
 import {parseShipmentRoute,shipmentRoute} from './shipment-route.mjs';
+import {eventKindLabel,eventSourceLabel,mappedLabel} from './display-labels.mjs';
 
 const messageFor=e=>e.status===401?'登录凭据错误或会话已失效':e.status===403?'没有访问权限':e.status===422?'请核对输入信息或订单状态':e.status===503?'发货物流资料暂不可用':'服务暂不可用，请稍后重试';
 const stateLabels={draft:'草稿',shipped:'已发货',delivered:'已送达',paid:'已支付',received:'已收货',reserved:'已预占'};
-const label=v=>stateLabels[v]??String(v??'—');
+const label=v=>stateLabels[v]??mappedLabel(v,'其他状态');
 const STATE_OPTS=['','draft','shipped','delivered'];
 
 export function ShipmentWorkspace({token,onExpired}){
@@ -37,7 +39,7 @@ function ShipmentList({route,token,onExpired,onOpen,onPage}){
   }catch(e){setShipError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
   finally{setShipBusy(false);}
  }
- const columns=[{title:'发货编号',dataIndex:'id'},{title:'订单编号',dataIndex:'order_public_id'},{title:'订单状态',dataIndex:'order_status',render:label},{title:'承运商',dataIndex:'carrier_code'},{title:'运单号',dataIndex:'tracking_number'},{title:'发货状态',dataIndex:'state',render:label},{title:'发货时间',dataIndex:'shipped_at'},{title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'查看发货详情 '+r.id} onClick={()=>onOpen(r.id,page,size,state)}>查看详情</Button>}];
+ const columns=[{title:'发货编号',dataIndex:'id'},{title:'订单编号',dataIndex:'order_public_id'},{title:'订单状态',dataIndex:'order_status',render:label},{title:'承运商',dataIndex:'carrier_code'},{title:'运单号',dataIndex:'tracking_number'},{title:'发货状态',dataIndex:'state',render:label},{title:'发货时间',dataIndex:'shipped_at',render:formatUtcTime},{title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'查看发货详情 '+r.id} onClick={()=>onOpen(r.id,page,size,state)}>查看详情</Button>}];
  return <>
   <Card title="登记发货" style={{marginBottom:16}} data-testid="shipment-ship-form">
    <Alert type="info" showIcon style={{marginBottom:12}} message="仅整单快递发货。须已核验支付且有配送快照；不调用承运商、不伪造签收。"/>
@@ -71,12 +73,12 @@ function ShipmentDetail({id,token,onExpired,onBack}){
     {key:'id',label:'发货编号',children:data.shipment.id},{key:'order',label:'订单编号',children:data.shipment.order_public_id},
     {key:'order_status',label:'订单状态',children:label(data.shipment.order_status)},{key:'carrier',label:'承运商',children:data.shipment.carrier_code||'—'},
     {key:'tracking',label:'运单号',children:data.shipment.tracking_number||'—'},{key:'state',label:'发货状态',children:label(data.shipment.state)},
-    {key:'verified',label:'承运商核验',children:data.carrier_verified?'已核验':'未核验'},{key:'shipped',label:'发货时间',children:data.shipment.shipped_at||'—'}
+    {key:'verified',label:'承运商核验',children:data.carrier_verified?'已核验':'未核验'},{key:'shipped',label:'发货时间',children:formatUtcTime(data.shipment.shipped_at)}
    ]}/>
    <h3>发货明细</h3>
    <Table size="small" rowKey="order_item_id" pagination={false} dataSource={data.items} columns={[{title:'商品快照',dataIndex:'sku_name_snapshot'},{title:'数量',dataIndex:'quantity'}]}/>
    <h3>物流事件</h3>
-   <Table size="small" rowKey="id" pagination={false} dataSource={data.events} columns={[{title:'事件',dataIndex:'event_kind'},{title:'来源',dataIndex:'event_source'},{title:'发生时间',dataIndex:'occurred_at'},{title:'核验时间',dataIndex:'verified_at',render:v=>v||'—'}]}/>
+   <Table size="small" rowKey="id" pagination={false} dataSource={data.events} columns={[{title:'事件',dataIndex:'event_kind',render:eventKindLabel},{title:'来源',dataIndex:'event_source',render:eventSourceLabel},{title:'发生时间',dataIndex:'occurred_at',render:formatUtcTime},{title:'核验时间',dataIndex:'verified_at',render:formatUtcTime}]}/>
   </>}
  </Card>;
 }

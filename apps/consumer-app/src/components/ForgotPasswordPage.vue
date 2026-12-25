@@ -1,5 +1,5 @@
 <template>
-  <AppPageLayout class="sf-page" :show-tab-bar="false" adapt-keyboard footer-visible>
+  <AppPageLayout class="sf-page" :show-tab-bar="false" adapt-keyboard :footer-visible="!bootLoading && !fatalError">
     <template #nav>
       <AppNavBar title="找回密码" :back-icon="icon('back')" manual-back @back="goBack" />
     </template>
@@ -15,8 +15,14 @@
         action-label="重新加载"
         @action="reload"
       />
+      <AppListState
+        v-else-if="!writesEnabled"
+        kind="empty"
+        title="找回密码暂未开放"
+        :description="meta.lead || '短信验证尚未开通，暂时无法通过验证码重置密码。已登录可在账户安全中修改密码。'"
+      />
       <view v-else class="sf-card">
-        <text class="sf-lead">{{ meta.lead || '通过已绑定手机号验证后重置登录密码。验证码发送与重置需真实接口，当前不可伪造成功。' }}</text>
+        <text class="sf-lead">{{ meta.lead || '通过已绑定手机号验证后重置登录密码。' }}</text>
         <view class="sf-field">
           <text class="sf-label">手机号</text>
           <view class="sf-input-row">
@@ -25,7 +31,6 @@
               type="number"
               maxlength="11"
               :value="phone"
-              :disabled="!writesEnabled"
               placeholder="请输入手机号"
               @input="onPhone"
             />
@@ -39,7 +44,6 @@
               type="number"
               maxlength="6"
               :value="code"
-              :disabled="!writesEnabled"
               placeholder="请输入验证码"
               @input="onCode"
             />
@@ -61,7 +65,6 @@
               :password="true"
               maxlength="32"
               :value="password"
-              :disabled="!writesEnabled"
               placeholder="请设置新密码"
               @input="onPassword"
             />
@@ -87,6 +90,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, onUnmounted, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -101,6 +106,9 @@ const meta = ref({})
 const writesEnabled = ref(false)
 const phone = ref('')
 const code = ref('')
+const challengeId = ref('')
+const challengePhone = ref('')
+const sending = ref(false)
 const password = ref('')
 const submitting = ref(false)
 const countdown = ref(0)
@@ -117,13 +125,17 @@ const fatalError = computed(() => {
   return null
 })
 
-const canSendCode = computed(() => writesEnabled.value && !submitting.value && countdown.value <= 0 && /^1\d{10}$/.test(phone.value))
+const canSendCode = computed(() => writesEnabled.value && !submitting.value && !sending.value && countdown.value <= 0 && /^1[3-9]\d{9}$/.test(phone.value))
 const canSubmit = computed(() => (
   writesEnabled.value
   && !submitting.value
-  && /^1\d{10}$/.test(phone.value)
-  && code.value.length >= 4
-  && password.value.length >= 6
+  && /^1[3-9]\d{9}$/.test(phone.value)
+  && code.value.length === 6
+  && !!challengeId.value
+  && challengePhone.value === phone.value
+  && password.value.length >= 8
+  && encodeURIComponent(password.value).replace(/%[0-9A-F]{2}/gi, 'x').length <= 72
+  && !sending.value
 ))
 const codeBtnLabel = computed(() => (countdown.value > 0 ? `${countdown.value}s` : '获取验证码'))
 
@@ -131,7 +143,15 @@ function icon(name) {
   return assetUrl(`static/forgot-password/${String(name || 'back').replace(/[^a-z0-9_-]/gi, '') || 'back'}.svg`)
 }
 
-function onPhone(e) { phone.value = String(e?.detail?.value || '').replace(/\D/g, '').slice(0, 11) }
+function onPhone(e) {
+  const next = String(e?.detail?.value || '').replace(/\D/g, '').slice(0, 11)
+  if (next !== phone.value) {
+    challengeId.value = ''
+    challengePhone.value = ''
+    code.value = ''
+  }
+  phone.value = next
+}
 function onCode(e) { code.value = String(e?.detail?.value || '').replace(/\D/g, '').slice(0, 6) }
 function onPassword(e) { password.value = String(e?.detail?.value || '').slice(0, 32) }
 
@@ -172,20 +192,34 @@ async function reload() {
 }
 
 async function sendCode() {
-  if (!canSendCode.value) {
-    toast(writesEnabled.value ? '请先填写正确手机号' : (meta.value?.note || '验证码发送尚未开通'))
-    return
-  }
+  if (!canSendCode.value) return
+
+  sending.value = true
+  const target = phone.value
+
   try {
-    const res = await consumerApi.accountSecurity.sendCode({ scene: 'forgot_password', phone: phone.value })
-    if (res?.ok) {
-      startCountdown(60)
-      toast('验证码已发送')
+    const res = await consumerApi.accountSecurity.sendCode({
+      scene: 'forgot_password',
+      phone: target,
+    })
+
+    if (/^[a-f0-9]{32}$/.test(res?.challenge_id || '')) {
+      startCountdown(Number(res.retry_after) || 60)
+
+      if (phone.value === target) {
+        challengeId.value = res.challenge_id
+        challengePhone.value = target
+        code.value = ''
+      }
+
+      toast('若号码符合条件，请查收验证码')
     } else {
-      toast(res?.error?.description || res?.message || '验证码发送失败')
+      toast('暂无法获取验证码')
     }
   } catch (err) {
     toast(err?.message || '验证码发送失败')
+  } finally {
+    sending.value = false
   }
 }
 
@@ -198,18 +232,21 @@ async function submit() {
   try {
     const res = await consumerApi.accountSecurity.resetPassword({
       phone: phone.value,
+      challenge_id: challengeId.value,
       code: code.value,
       new_password: password.value,
     })
-    clearSecrets()
     if (res?.ok) {
+      clearSecrets()
+      challengeId.value = ''
+      challengePhone.value = ''
       toast('密码已重置')
       setTimeout(() => goBack(), 500)
     } else {
       toast(res?.error?.description || res?.message || '重置失败')
     }
   } catch (err) {
-    clearSecrets()
+    code.value = ''
     toast(err?.message || '重置失败')
   } finally {
     submitting.value = false
@@ -223,7 +260,7 @@ function goBack() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

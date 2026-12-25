@@ -1,3 +1,5 @@
+import {businessDialog} from "./business-dialog.mjs";
+import {formatUtcTime,isTimeField} from './datetime.mjs';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Button,Card,Descriptions,Space,Spin,Tag} from 'antd';
 import {api} from './api.mjs';
@@ -31,7 +33,7 @@ export function ProductStatusPanel({productId,token,onExpired,onChanged}){
  useEffect(()=>load(),[load]);
  async function run(action){
   if(!state||busy)return;
-  if(!window.confirm('确认执行「'+actionLabel[action]+'」？审核通过不会自动上架；上架须满足可售库存等门禁。'))return;
+  if(!(await businessDialog.confirm('确认执行「'+actionLabel[action]+'」？审核通过不会自动上架；上架须满足可售库存等门禁。')))return;
   setBusy(true);setError('');
   try{
    await api('admin/products/status',{token,body:{product_id:productId,action,expected_fingerprint:state.fingerprint,request_key:requestKey()}});
@@ -43,14 +45,14 @@ export function ProductStatusPanel({productId,token,onExpired,onChanged}){
   }finally{setBusy(false);}
  }
  const allowed=new Set(state?.allowed_actions||[]);
- return <Card title="正式审核与上下架" data-testid="product-status-panel" style={{marginTop:16}}>
+ return <Card className="v3-product-status-panel" title="正式审核与上下架" data-testid="product-status-panel" style={{marginTop:16}}>
   <Alert type="info" showIcon style={{marginBottom:12}} message="正式审核通过不等于上架。上架保留可售库存与商家准入门禁；不解除草稿执行隔离，不伪造库存或上架成功。"/>
   {error&&<Alert type="error" showIcon message={error} style={{marginBottom:12}} action={<Button aria-label="重试商品状态" autoInsertSpace={false} onClick={()=>retry(n=>n+1)}>重试</Button>}/>}
   {!state&&!error?<div role="status"><Spin/> 正在读取正式状态门禁</div>:state?<>
    <Descriptions bordered size="small" column={{xs:1,md:2}} items={[
     {key:'status',label:'记录状态',children:<Tag>{state.status===1?'已上架':state.status===0?'未上架':String(state.status)}</Tag>},
     {key:'review',label:'审核状态',children:state.review_status??'未审核'},
-    {key:'published',label:'上架记录时间',children:state.published_at??'—'},
+    {key:'published',label:'上架记录时间',children:formatUtcTime(state.published_at)},
     {key:'actions',label:'可执行操作',children:state.allowed_actions.length?state.allowed_actions.map(a=>actionLabel[a]||a).join(' / '):'暂无（门禁未满足）'}
    ]}/>
    <Space wrap style={{marginTop:12}}>
@@ -58,6 +60,7 @@ export function ProductStatusPanel({productId,token,onExpired,onChanged}){
     {state.archived&&<Tag color="red">已归档</Tag>}
    </Space>
    <Space wrap style={{marginTop:16}}>
+    {false&&<Button disabled={busy} aria-label="准备可售库存" onClick={async()=>{if(!(await businessDialog.confirm('确认为该商品写入可售库存并打开销售状态？不会自动上架。')))return;setBusy(true);setError('');try{await api('admin/products/sale-prepare',{token,body:{product_id:productId,quantity:'20'}});retry(n=>n+1);onChanged?.();}catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}finally{setBusy(false);}}}>准备可售库存</Button>}
     <Button type="primary" disabled={busy||!allowed.has('approve')} aria-label="正式审核通过商品" onClick={()=>run('approve')}>正式审核通过</Button>
     <Button type="primary" disabled={busy||!allowed.has('publish')} aria-label="正式上架商品" onClick={()=>run('publish')}>正式上架</Button>
     <Button danger disabled={busy||!allowed.has('unpublish')} aria-label="下架商品" onClick={()=>run('unpublish')}>下架</Button>

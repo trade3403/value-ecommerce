@@ -73,7 +73,10 @@ final class CatalogPublicationOperation
                 CatalogMediaRoleCandidate::applyDraft($db,$merchant,$product,$draft,$revision,$current['fingerprint'],true);
             }
             self::q($db,'UPDATE products SET category_id=?,name=?,subtitle=?,summary=?,unit_name=? WHERE merchant_id=? AND id=?',[$data['category_id'],$data['name'],$data['subtitle'],$data['summary'],$data['unit_name'],...$args]);
-            self::q($db,'INSERT INTO product_catalog_links(merchant_id,product_id,brand_id,platform_category_id) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE brand_id=VALUES(brand_id),platform_category_id=VALUES(platform_category_id)',[$merchant,$product,$data['brand_id'],$data['platform_category_id']]);
+            if (array_key_exists('shipping_mode',$data) || array_key_exists('free_shipping',$data)) {
+                self::q($db,'UPDATE products SET shipping_mode=?,free_shipping=? WHERE merchant_id=? AND id=?',[$data['shipping_mode']??null,$data['free_shipping']??null,...$args]);
+            }
+            self::q($db,'INSERT INTO product_catalog_links(merchant_id,product_id,platform_brand_id,platform_category_id) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE platform_brand_id=VALUES(platform_brand_id),platform_category_id=VALUES(platform_category_id)',[$merchant,$product,$data['brand_id'],$data['platform_category_id']]);
             if (isset($data['attributes'])) {
                 $a=$data['attributes'];
                 if ($a['spu_code']!==null) {
@@ -110,6 +113,7 @@ final class CatalogPublicationOperation
             // Normalize object key order, but retain list order. SKU ordering
             // is by formal ID, while draft editor may reorder SKU entries.
             foreach (['category_id','platform_category_id','brand_id','name','subtitle','summary','unit_name'] as $f) if ($actual[$f]!==$data[$f]) self::fail('PUBLICATION_READBACK_MISMATCH');
+            foreach (['shipping_mode','free_shipping'] as $f) if (array_key_exists($f,$data) && ($actual[$f]??null)!==$data[$f]) self::fail('PUBLICATION_READBACK_MISMATCH');
             $actualSkus=array_column($actual['skus'],null,'id');
             foreach ($data['skus'] as $sku) if (self::canonical($actualSkus[$sku['id']])!==self::canonical($sku)) self::fail('PUBLICATION_READBACK_MISMATCH');
             foreach (['attributes','specifications','media'] as $section) {

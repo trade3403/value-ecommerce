@@ -15,6 +15,10 @@ export const menus = [
       {
         "key": "shop-2",
         "label": "门店管理"
+      },
+      {
+        "key": "shop-3",
+        "label": "买家消息"
       }
     ]
   },
@@ -96,7 +100,7 @@ export const menus = [
   },
   {
     "key": "contribution",
-    "label": "贡献值管理",
+    "label": "消费值管理",
     "children": [
       {
         "key": "contribution-1",
@@ -114,7 +118,7 @@ export const menus = [
     "children": [
       {
         "key": "reward-1",
-        "label": "让利配置草稿"
+        "label": "让利比例"
       },
       {
         "key": "reward-2",
@@ -124,15 +128,15 @@ export const menus = [
   },
   {
     "key": "vouchers",
-    "label": "代金券管理",
+    "label": "消费券管理",
     "children": [
       {
         "key": "vouchers-1",
-        "label": "代金券账户"
+        "label": "消费券账户"
       },
       {
         "key": "vouchers-2",
-        "label": "生命周期草稿"
+        "label": "消费券记录"
       }
     ]
   },
@@ -154,26 +158,9 @@ export const menus = [
     "key": "video",
     "label": "短视频营销",
     "children": [
-      {
-        "key": "video-1",
-        "label": "视频内容草稿"
-      },
-      {
-        "key": "video-2",
-        "label": "转化统计"
-      },
-      {
-        "key": "video-3",
-        "label": "历史版本"
-      },
-      {
-        "key": "video-4",
-        "label": "关联商品"
-      },
-      {
-        "key": "video-5",
-        "label": "视频待审核"
-      }
+      {"key":"video-3","label":"视频管理"},
+      {"key":"video-5","label":"审核记录"},
+      {"key":"video-2","label":"转化统计"}
     ]
   },
   {

@@ -70,7 +70,7 @@ final class AdminUserRead
         if (!$detail) {
             // COUNT uses identical user filters, without evaluating per-row aggregates for every result.
             $total=(int)self::q($db,'SELECT COUNT(*) FROM users u'.$where,$args)->fetchColumn();
-            $rows=self::q($db,$sql.$where.' ORDER BY u.id LIMIT '.$size.' OFFSET '.(($page-1)*$size),$args)->fetchAll();
+            $rows=self::q($db,$sql.$where.' ORDER BY u.created_at DESC,u.id DESC LIMIT '.$size.' OFFSET '.(($page-1)*$size),$args)->fetchAll();
             return ['items'=>$rows,'total'=>$total,'page'=>$page,'page_size'=>$size,'limit'=>$size];
         }
         $record=self::q($db,$sql.$where,$args)->fetch();

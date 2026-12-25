@@ -1,3 +1,4 @@
+import {businessDialog} from "./business-dialog.mjs";
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Button,Card,Space,Tag} from 'antd';
 import {api} from './api.mjs';
@@ -23,7 +24,7 @@ export function ProductPublication({token,merchant,draft,revision,disabled,onExp
  }
  async function execute(){
   if(lock.current||disabled||scope?.test_execution_available!==true||scope.mode==='created'||result||!valid.test(key)||!valid.test(receipt))return;
-  if(!uncertain&&!window.confirm('确认仅在隔离测试环境执行此已保存草稿？不会自动上架或生成库存。'))return;
+  if(!uncertain&&!(await businessDialog.confirm('确认仅在隔离测试环境执行此已保存草稿？不会自动上架或生成库存。')))return;
   const body=pending.current??{mode:scope.mode,merchant_public_id:merchant,draft_id:draft,revision,request_key:key,receipt_ref:receipt,...(scope.mode==='create'?{fingerprint:scope.fingerprint}:{product_id:scope.product_id,catalog_fingerprint:scope.catalog_fingerprint,draft_fingerprint:scope.draft_fingerprint})};
   pending.current=body;start();let hold=false;
   try{
@@ -39,7 +40,7 @@ export function ProductPublication({token,merchant,draft,revision,disabled,onExp
   }finally{finish(hold);}
  }
  const available=scope?.test_execution_available===true&&scope.mode!=='created'&&!result;
- return <Card title="商品发布预检" data-testid="catalog-publication" extra={<Tag>审批保护</Tag>}>
+ return <Card className="v3-product-publication" title="商品发布预检" data-testid="catalog-publication" extra={<Tag>审批保护</Tag>}>
   <Space direction="vertical" size="middle" style={{width:'100%'}}>
    <p>仅检查已保存版本。预检不等于审核通过或上架；正式执行默认关闭。</p>
    <Button aria-label="检查发布范围" disabled={disabled||uncertain} loading={busy&&!available} onClick={inspect}>检查发布范围</Button>

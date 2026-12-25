@@ -40,7 +40,12 @@
 
     <template #footer>
       <view v-if="item" class="b16d-footer">
-        <HomeButton class="b16d-action is-disabled" disabled @click="onBook">
+        <HomeButton
+          class="b16d-action"
+          :class="{ 'is-disabled': !item.book_enabled }"
+          :disabled="!item.book_enabled || booking"
+          @click="onBook"
+        >
           {{ item.book_label || '服务暂未开放' }}
         </HomeButton>
       </view>
@@ -49,6 +54,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -64,6 +71,7 @@ const bootLoading = ref(true)
 const payload = ref(null)
 const forceFail = ref(false)
 const forceUnavailable = ref(false)
+const booking = ref(false)
 
 const item = computed(() => payload.value?.item || null)
 const previewNote = computed(() => (payload.value?.preview ? (payload.value.note || '') : ''))
@@ -90,25 +98,30 @@ async function reload() {
       // 正式契约无 merchants/{id}；以服务详情投影，不伪造距离与可预约交易。
       const data = await consumerApi.localLife.serviceDetail(merchantId.value)
       const title = data?.title || data?.title_display || '本地服务'
-      const distanceNull = data?.distance_m == null
+      const canAct = !!data?.action?.available
+      const locNote = data?.location?.note
+        || (data?.distance_policy_confirmed ? '定位可选：未授权前不计算距离。' : '定位关闭：不展示距离。')
       payload.value = {
         query_ok: true,
         preview: false,
-        note: '本地生活公开投影；距离未计算，交易未授权。',
+        note: canAct
+          ? `可${data?.action?.trade_mode === 'book' ? '预约' : '下单'}；${locNote}`
+          : (data?.action?.blocked_reason || '当前为仅浏览'),
         item: {
           name_display: title,
           name: title,
-          status_label: distanceNull ? '距离未计算' : '服务可浏览',
-          status_tone: 'unknown',
-          intro_note: data?.description || data?.intro_note || '服务介绍以公开投影为准。',
-          missing_note: '商家独立详情未交付；当前复用服务 public_id。',
-          book_label: data?.action?.label || '暂不可预约',
-          book_blocked_reason: data?.action?.blocked_reason || '交易未授权',
+          status_label: canAct ? (data?.action?.label || '可操作') : '可浏览',
+          status_tone: canAct ? 'ok' : 'unknown',
+          intro_note: data?.description || data?.intro_note || '本地生活服务详情',
+          missing_note: data?.price_display ? `标价 ¥${data.price_display}` : '',
+          book_enabled: canAct,
+          book_label: data?.action?.label || '暂不可操作',
+          book_blocked_reason: data?.action?.blocked_reason || '',
           distance_m: null,
           services: [{
             id: data?.public_id || data?.id || merchantId.value,
             title,
-            note: data?.category_label || data?.category || '已发布服务',
+            note: data?.category_id || '已发布服务',
           }],
         },
       }
@@ -133,12 +146,26 @@ function openService(svc) {
   const id = svc?.id || merchantId.value
   uni.navigateTo({
     url: `/pages/local-service/index?id=${encodeURIComponent(id)}`,
-    fail: () => uni.showToast({ title: '服务详情尚未接通', icon: 'none' }),
+    fail: () => showConsumerToast({ title: '服务详情尚未接通', icon: 'none' }),
   })
 }
 
-function onBook() {
-  uni.showToast({ title: item.value?.book_blocked_reason || '服务暂未开放', icon: 'none' })
+async function onBook() {
+  if (!item.value?.book_enabled) {
+    showConsumerToast({ title: item.value?.book_blocked_reason || '服务暂未开放', icon: 'none' })
+    return
+  }
+  booking.value = true
+  try {
+    const id = item.value?.services?.[0]?.id || merchantId.value
+    const key = `ll_book_${id}_${Date.now().toString(36)}`
+    const data = await consumerApi.localLife.book(id, { idempotency_key: key })
+    showConsumerToast({ title: data?.note || '已登记', icon: 'none' })
+  } catch (err) {
+    showConsumerToast({ title: err?.message || '操作失败', icon: 'none' })
+  } finally {
+    booking.value = false
+  }
 }
 
 function goBack() {

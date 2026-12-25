@@ -2,7 +2,7 @@
  * B17 全站公共状态：按真实 API 响应分类，禁止把未知错误当成「功能未开放」。
  * 不伪造版本更新 / 维护倒计时；写操作不得自动重放。
  */
-import { clearConsumerToken } from '../api/client.js'
+import { clearConsumerToken, getConsumerToken } from '../api/client.js'
 import { assetUrl } from './assets.js'
 
 export const GLOBAL_STATE_KINDS = Object.freeze({
@@ -171,11 +171,20 @@ export function emitGlobalState(event) {
 }
 
 /** 登录失效：清凭据，可选记录恢复路由（白名单），不重放写操作 */
-export function handleSessionExpired({ restoreRoute = '' } = {}) {
+export function handleSessionExpired({ restoreRoute = '', expiredToken = '' } = {}) {
+  const current = getConsumerToken()
+  // 旧请求晚到时，若用户已经重新登录，保留新会话，不再弹失效。
+  if (expiredToken && current && current !== expiredToken) return
   clearConsumerToken()
   clearSensitiveClientCache()
   pendingRestoreRoute = isRestoreRouteAllowed(restoreRoute) ? String(restoreRoute) : ''
   emitGlobalState({ type: 'session', restoreRoute: pendingRestoreRoute })
+}
+
+/** 登录成功后关掉各页残留的失效提示，避免刚登录又被旧弹窗挡住 */
+export function handleSessionRestored() {
+  pendingRestoreRoute = ''
+  emitGlobalState({ type: 'session-clear' })
 }
 
 export function takePendingRestoreRoute() {
@@ -188,6 +197,14 @@ export function isRestoreRouteAllowed(route) {
   const path = String(route || '').split('?')[0]
   if (!path.startsWith('/pages/')) return false
   return RESTORE_ROUTE_WHITELIST.some((re) => re.test(path))
+}
+
+
+// Explicit account closure must not restore the previous protected route.
+export function clearClosedAccountState() {
+  clearConsumerToken()
+  clearSensitiveClientCache()
+  handleSessionRestored()
 }
 
 function clearSensitiveClientCache() {

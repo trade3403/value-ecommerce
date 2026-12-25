@@ -3,6 +3,7 @@ set -euo pipefail
 : "${DB_CONTAINER:?}" "${VALUE_DB_PORT:?}"
 for f in services/backend/database/migrations/*.sql; do docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < "$f"; done
 if [[ "${VALUE_CI_USE_V2:-0}" == 1 ]]; then bash services/backend/tests/apply_v2_candidates.sh; fi
+docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < services/backend/database/upgrade-candidates/047_product_category_optional.sql
 export VALUE_DB_HOST=127.0.0.1 VALUE_DB_NAME=value_ecommerce_ci VALUE_DB_USER=ci_app
 export VALUE_DB_PASSWORD="$(openssl rand -hex 24)" VALUE_CI_PASSWORD="$(openssl rand -hex 24)"
 docker exec -i "$DB_CONTAINER" mysql -uroot -e "CREATE USER 'ci_app'@'%' IDENTIFIED BY '$VALUE_DB_PASSWORD'; GRANT SELECT,INSERT,UPDATE ON value_ecommerce_ci.* TO 'ci_app'@'%';"
@@ -10,6 +11,7 @@ VALUE_CI_BROWSER_PAGING=1 php services/backend/tests/seed_auth.php
 if [[ "${VALUE_CI_USE_V2:-0}" == 1 ]]; then
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < services/backend/database/upgrade-candidates/020_catalog_product_drafts.sql
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < services/backend/database/upgrade-candidates/021_catalog_image_assets.sql
+  docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < services/backend/database/upgrade-candidates/platform_catalog_brands_v1.sql
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci <<'SQL'
 UPDATE users SET nickname='Browser User Nick',display_name='Browser Display User',phone_e164='+10000000123',email='browser@example.invalid',registration_channel='synthetic' WHERE id=101;
 INSERT INTO membership_tiers(tier_code,tier_name,actor_user_id,status) VALUES('BROWSER-TIER','Browser Draft Tier',101,'draft');
@@ -25,8 +27,8 @@ INSERT INTO product_options(id,merchant_id,product_id,option_name) VALUES(901,10
 INSERT INTO product_option_values(id,merchant_id,product_id,option_id,value_label) VALUES(911,101,101,901,'Small'),(912,101,101,901,'Large');
 INSERT INTO product_sku_option_values(merchant_id,product_id,sku_id,option_id,option_value_id) VALUES(101,101,201,901,911);
 INSERT INTO platform_catalog_categories(id,parent_id,category_code,category_name) VALUES (701,NULL,'BROWSER-ROOT','Browser Root'),(702,701,'BROWSER-PARENT','Browser Parent'),(703,702,'BROWSER-LEAF','Browser Leaf');
-INSERT INTO catalog_brands(id,merchant_id,brand_code,brand_name) VALUES(801,101,'BROWSER-BRAND','Browser Brand');
-INSERT INTO product_catalog_links(merchant_id,product_id,platform_category_id,brand_id) VALUES(101,101,703,801);
+INSERT INTO platform_catalog_brands(id,brand_code,brand_name,status) VALUES(801,'BROWSER-BRAND','Browser Brand','active');
+INSERT INTO product_catalog_links(merchant_id,product_id,platform_category_id,platform_brand_id) VALUES(101,101,703,801);
 INSERT INTO product_media(merchant_id,product_id,media_kind,object_key,alt_text) VALUES(101,101,'image','demo-products/apple.jpg','Browser image');
 INSERT INTO shipping_templates(merchant_id,template_code,revision,template_name,charge_basis,currency_code,actor_user_id) VALUES(101,'BROWSER-DETAIL-SHIP',1,'Browser Shipping Template','weight','CNY',101);
 INSERT INTO product_shipping_templates(merchant_id,product_id,template_id) SELECT 101,101,id FROM shipping_templates WHERE merchant_id=101 AND template_code='BROWSER-DETAIL-SHIP';

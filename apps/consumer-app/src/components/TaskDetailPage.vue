@@ -92,6 +92,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -100,6 +102,7 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime, taskDisplayTitle, taskKindLabel, taskStateLabel } from '../utils/display-labels.js'
 
 const taskId = ref('')
 const bootLoading = ref(true)
@@ -136,7 +139,7 @@ function statusLabel(own) {
   if (own.state === 'verified') return '已核验'
   if (own.state === 'evidence_accepted') return '证据已通过（无奖励）'
   if (own.state === 'evidence_rejected') return '证据未通过'
-  return String(own.state)
+  return taskStateLabel(own.state)
 }
 
 function mapFormalDetail(data) {
@@ -148,23 +151,23 @@ function mapFormalDetail(data) {
     records_label: '我的提交记录',
     records_path: '/pages/task-records/index',
     item: {
-      title: data?.title || '任务',
+      title: taskDisplayTitle(data?.title, data?.kind),
       status_label: statusLabel(own),
-      summary: data?.kind ? `类型：${data.kind}` : '任务详情',
+      summary: data?.kind ? `类型：${taskKindLabel(data.kind)}` : '任务详情',
       reward_display: '奖励未开放',
       reward_confirmed: false,
       rules: ['提交仅保存未核验证据摘要，不代表任务完成或奖励到账。'],
       instructions: own
         ? [
-            `最近提交状态：${own.state}`,
-            own.created_at ? `提交时间：${own.created_at}` : '',
-            '证据哈希与奖励字段不在详情中返回。',
+            `最近提交状态：${statusLabel(own)}`,
+            own.created_at ? `提交时间：${formatDisplayTime(own.created_at)}` : '',
+            '提交后需等待核验，通过前不代表任务完成。',
           ].filter(Boolean)
         : ['可查看已发布任务；证据采集通道确认前不伪造成功提交。'],
       action: {
         enabled: true,
         label: '提交证据摘要',
-        message: '仅接受已确认 evidence_hash；多媒体采集入口未确认前不开放。',
+        message: '当前仅支持提交已确认的证据摘要，图片和视频采集暂未开放。',
       },
       own_submission: own,
     },
@@ -282,7 +285,7 @@ function goBack() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

@@ -6,7 +6,7 @@
    <template v-if="mode==='confirm'">
     <view class="card address"><text class="strong">收货信息</text><text>{{selectedAddressLabel}}</text><HomeButton @click="goAddresses">选择地址　›</HomeButton></view>
     <view class="card"><text class="strong">商品信息</text><view class="item"><image :src="demoApple" mode="aspectFill"/><view><text class="strong">红富士苹果</text><text>示例规格：5 斤装</text><text class="price">¥29.90</text></view></view></view>
-    <view class="card"><view class="line"><text>配送方式</text><text>待接入　›</text></view><view class="line"><text>运费</text><text>待服务端核验</text></view><view class="line"><text>代金券</text><text>待接入　›</text></view><view class="line"><text>备注</text><input placeholder="选填" maxlength="100"/></view></view>
+    <view class="card"><view class="line"><text>配送方式</text><text>待接入　›</text></view><view class="line"><text>运费</text><text>待服务端核验</text></view><view class="line"><text>消费券</text><text>待接入　›</text></view><view class="line"><text>备注</text><input placeholder="选填" maxlength="100"/></view></view>
     <view class="bottom"><text>演示金额　¥29.90</text><HomeButton class="primary" @click="go('pay')">提交预览订单</HomeButton></view>
    </template>
    <template v-else-if="mode==='pay'">
@@ -47,6 +47,8 @@
  </view>
 </template>
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import {computed,ref} from 'vue'
 import {onLoad,onShow} from '@dcloudio/uni-app'
 import HomeButton from './HomeButton.vue'
@@ -70,7 +72,7 @@ onLoad(q=>{orderId.value=q?.id==null?'':String(q.id)})
 function go(k,id=''){uni.navigateTo({url:'/pages/'+k+'/index'+(id?'?id='+encodeURIComponent(id):'')})}
 function back(){uni.navigateBack({fail:home})}
 function home(){uni.reLaunch({url:'/pages/home/index'})}
-function message(title){uni.showToast({title,icon:'none'})}
+function message(title){showConsumerToast({title,icon:'none'})}
 function goAccount(){uni.navigateTo({url:'/pages/account/index'})}
 function goAddresses(){
   if(!getConsumerToken()){goAccount();return}

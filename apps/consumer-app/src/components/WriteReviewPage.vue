@@ -2,7 +2,7 @@
   <AppPageLayout class="wr-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="发表评价"
+        :title="pageTitle"
         manual-back
         :back-icon="icon('back')"
         @back="back"
@@ -25,8 +25,58 @@
       />
 
       <template v-else-if="preview">
+        <template v-if="existingReview">
+          <view class="wr-card wr-product">
+            <image
+              v-if="item?.cover_url"
+              class="wr-product-image"
+              :src="resolveMedia(item.cover_url)"
+              mode="aspectFill"
+            />
+            <view v-else class="wr-product-fallback">
+              <image class="wr-product-fallback-icon" :src="icon('image')" mode="aspectFit" />
+            </view>
+            <view class="wr-product-main">
+              <text class="wr-product-name">{{ item?.name || '商品' }}</text>
+              <text class="wr-product-spec">{{ item?.spec_label || '已购规格：待确认' }}</text>
+            </view>
+          </view>
+
+          <view class="wr-card">
+            <view class="wr-rate-head">
+              <text class="wr-label">商品评分</text>
+              <text class="wr-rate-hint is-score">{{ existingRating }}分</text>
+            </view>
+            <view class="wr-stars" aria-hidden="true">
+              <image
+                v-for="n in ratingMax"
+                :key="`shown-star-${n}`"
+                class="wr-star"
+                :src="icon(n <= existingRating ? 'star-filled' : 'star-outline')"
+                mode="aspectFit"
+              />
+            </view>
+          </view>
+
+          <view class="wr-card">
+            <text class="wr-section-label">文字评价</text>
+            <text class="wr-review-text">{{ existingReview.review_text || '未填写文字评价' }}</text>
+            <view class="wr-review-meta">
+              <text class="wr-review-meta-row">审核状态：{{ existingStatusLabel }}</text>
+              <text class="wr-review-meta-row">匿名：{{ existingAnonymousLabel }}</text>
+              <text v-if="existingReview.created_at" class="wr-review-meta-row">评价时间：{{ existingTimeLabel }}</text>
+            </view>
+            <text v-if="existingReview.moderation_status === 'pending'" class="wr-note">
+              审核通过后才会出现在商品评价里。
+            </text>
+            <text v-else-if="existingReview.moderation_status === 'rejected'" class="wr-note">
+              这条评价未通过审核，商品页不会公开。
+            </text>
+          </view>
+        </template>
+
         <AppListState
-          v-if="!preview.eligible"
+          v-else-if="!preview.eligible"
           kind="unavailable"
           :title="preview.eligibility_message || '当前订单暂不可发表评价'"
         />
@@ -86,11 +136,11 @@
               <text class="wr-count">{{ contentLength }} 字</text>
             </view>
 
-            <text class="wr-media-label">
+            <text v-if="mediaMax > 0" class="wr-media-label">
               添加图片
-              <text class="wr-media-label-hint">（选填{{ mediaMax ? `，最多${mediaMax}张` : '' }}）</text>
+              <text class="wr-media-label-hint">（选填，最多{{ mediaMax }}张）</text>
             </text>
-            <view class="wr-media">
+            <view v-if="mediaMax > 0" class="wr-media">
               <view
                 v-for="file in mediaFiles"
                 :key="file.local_id"
@@ -163,10 +213,27 @@
       </HomeButton>
     </view>
     </template>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -174,10 +241,12 @@ import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
+import { formatDisplayTime, reviewModerationLabel, yesNoLabel } from '../utils/display-labels.js'
 
 const orderId = ref('')
 const itemIndex = ref(0)
+const orderItemId = ref('')
 const forceUnavailable = ref(false)
 const loading = ref(false)
 const submitting = ref(false)
@@ -194,6 +263,15 @@ let localSeq = 0
 let dirty = false
 
 const item = computed(() => preview.value?.item || null)
+const existingReview = computed(() => preview.value?.existing_review || null)
+const pageTitle = computed(() => (existingReview.value ? '我的评价' : '发表评价'))
+const existingRating = computed(() => {
+  const value = Number(existingReview.value?.product_rating)
+  return Number.isFinite(value) && value > 0 ? value : 0
+})
+const existingStatusLabel = computed(() => reviewModerationLabel(existingReview.value?.moderation_status))
+const existingAnonymousLabel = computed(() => yesNoLabel(existingReview.value?.anonymous_flag))
+const existingTimeLabel = computed(() => formatDisplayTime(existingReview.value?.created_at, ''))
 const ratingMax = computed(() => Math.max(1, Math.min(5, Number(preview.value?.rating_max) || 5)))
 const contentMax = computed(() => Math.max(0, Number(preview.value?.content_max_length) || 0))
 const contentPlaceholder = computed(() => preview.value?.content_placeholder || '分享您的真实购物体验')
@@ -233,11 +311,8 @@ function icon(name) {
 }
 
 function resolveMedia(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || String(url).startsWith('data:') || String(url).startsWith('blob:')) {
-    return url
-  }
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  if (typeof url === 'string' && url.startsWith('blob:')) return url
+  return catalogMediaUrl(url)
 }
 
 function markDirty() {
@@ -276,30 +351,50 @@ async function loadPreview() {
       preview.value = { eligible: false, can_submit: false, eligibility_message: '评价暂不可用' }
       return
     }
-    const [orderPayload, logistics] = await Promise.all([
+    const [orderPayload, logistics, reviewPayload] = await Promise.all([
       consumerApi.orders.detail(orderId.value),
       consumerApi.orders.logistics(orderId.value).catch(() => ({ items: [] })),
+      consumerApi.orders.reviews(orderId.value, { page: 1, page_size: 20, sort: 'newest' }).catch(() => ({ items: [] })),
     ])
     const order = orderPayload?.record || orderPayload
     const items = Array.isArray(order?.items) ? order.items : []
-    const idx = Math.max(0, Math.min(itemIndex.value, Math.max(items.length - 1, 0)))
-    const line = items[idx] || null
+    const wanted = String(orderItemId.value || '')
+    const line = wanted
+      ? (items.find((row) => String(row?.id || row?.order_item_id || '') === wanted) || null)
+      : (items[Math.max(0, Math.min(itemIndex.value, Math.max(items.length - 1, 0)))] || null)
     const lineId = line?.id ?? line?.order_item_id
-    const shipped = Array.isArray(logistics?.items) && logistics.items.length > 0
-    const eligible = Boolean(shipped && lineId)
+    const status = String(order?.status || '')
+    const shipped = status === 'shipped' || status === 'received' || (Array.isArray(logistics?.items) && logistics.items.length > 0)
+    const existing = Array.isArray(reviewPayload?.items)
+      ? reviewPayload.items.find((row) => String(row?.order_item_id || '') === String(lineId || ''))
+      : null
+    const eligible = Boolean(shipped && lineId && !existing)
     preview.value = {
       eligible,
       can_submit: eligible,
+      rating_required: true,
+      content_required: false,
       policy_confirmed: true,
       anonymous_default: false,
       anonymous_supported: true,
       media_max_count: 0,
       content_max: 2000,
       order_item_id: lineId ? String(lineId) : '',
+      existing_review: existing
+        ? {
+            id: existing.id == null ? '' : String(existing.id),
+            product_rating: existing.product_rating == null ? '' : String(existing.product_rating),
+            review_text: existing.review_text == null ? '' : String(existing.review_text),
+            anonymous_flag: existing.anonymous_flag == null ? '' : String(existing.anonymous_flag),
+            moderation_status: existing.moderation_status == null ? '' : String(existing.moderation_status),
+            created_at: existing.created_at == null ? '' : String(existing.created_at),
+          }
+        : null,
       item: line
         ? {
-            name: line.sku_name_snapshot || line.name || '商品',
-            spec_label: line.sku_code || '',
+            name: line.name || line.sku_name_snapshot || '商品',
+            spec_label: line.spec_label || line.sku_code || '',
+            cover_url: typeof line.cover_url === 'string' ? line.cover_url : '',
           }
         : null,
       eligibility_message: eligible ? '' : (shipped ? '订单明细不可用' : '订单尚未发货，暂不可评价'),
@@ -454,10 +549,15 @@ async function submit() {
       submitAttempted.value = true
       return
     }
+    if (Number(rating.value) < 1) {
+      submitError.value = '请选择商品评分'
+      submitAttempted.value = true
+      return
+    }
     const text = String(content.value || '').trim()
     const payload = await consumerApi.orders.submitReview(orderId.value, {
       order_item_id: String(orderItemId),
-      product_rating: Number(rating.value) || 5,
+      product_rating: Number(rating.value),
       service_rating: null,
       review_text: text || null,
       anonymous_flag: anonymousSupported.value ? Boolean(anonymous.value) : false,
@@ -467,9 +567,9 @@ async function submit() {
     submitAttempted.value = true
 
     if (record?.id && record?.moderation_status === 'pending') {
-      toast('评价已提交（待审核，不会立即公开）')
+      toast('评价已提交，待审核')
       dirty = false
-      uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/orders/index' }) })
+      await loadPreview()
       return
     }
 
@@ -504,7 +604,7 @@ function back() {
     return
   }
 
-  uni.showModal({
+  showConsumerConfirm({
     title: '放弃评价？',
     content: '当前内容尚未提交，离开后不会保存。',
     confirmText: '离开',
@@ -516,7 +616,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function syncDebug() {
@@ -545,6 +645,7 @@ onLoad((query) => {
     ? ''
     : String(query.order_id ?? query.id)
   itemIndex.value = Number(query?.item_index || 0) || 0
+  orderItemId.value = query?.order_item_id == null ? '' : String(query.order_item_id)
   forceUnavailable.value = query?.demo === 'boot-error' || query?.unavailable === '1'
   loadPreview()
 })

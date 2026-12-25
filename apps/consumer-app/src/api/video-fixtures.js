@@ -211,7 +211,7 @@ export function buildVideoDetail(id, {
       play_available: Boolean(item.play_url),
       notice: {
         title: '播放说明',
-        body: '默认静音；请使用播放/暂停控件。本页不发放贡献值或现金奖励。',
+        body: '默认静音；请使用播放/暂停控件。本页不发放消费值或现金奖励。',
       },
       preview: true,
     },

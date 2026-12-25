@@ -41,7 +41,7 @@ final class ConsumerTaskController
     }
 
     /**
-     * Buyer evidence submission only. Stores unverified evidence_hash; never awards contribution or marks complete.
+     * Buyer evidence submission. Awards configured 消费值 when EngagementCredit is enabled.
      */
     public static function submit(Request $request): Response
     {
@@ -97,12 +97,25 @@ final class ConsumerTaskController
                     throw new \DomainException('IDEMPOTENCY_CONFLICT');
                 }
                 $db->commit();
+                $credit = null;
+                try {
+                    require_once dirname(__DIR__).'/EngagementCredit.php';
+                    $credit = \app\EngagementCredit::creditTaskReward(
+                        $db,
+                        (int)$buyer,
+                        (int)$buyer,
+                        $taskId,
+                        (string)$prior['id']
+                    );
+                } catch (\Throwable) {
+                    $credit = ['credited' => false, 'reason' => 'CREDIT_FAILED'];
+                }
                 return json(['data' => ['record' => [
                     'id' => (string) $prior['id'],
                     'task_id' => (string) $prior['task_id'],
                     'state' => $prior['state'],
                     'created_at' => $prior['created_at'],
-                ]]])->header(['Cache-Control' => 'no-store']);
+                ], 'credit' => $credit]])->header(['Cache-Control' => 'no-store']);
             }
 
             try {
@@ -122,7 +135,14 @@ final class ConsumerTaskController
                 throw new \RuntimeException('Missing task submission projection');
             }
             $db->commit();
-            return json(['data' => ['record' => $row]])->header(['Cache-Control' => 'no-store']);
+            $credit = null;
+            try {
+                require_once dirname(__DIR__).'/EngagementCredit.php';
+                $credit = \app\EngagementCredit::creditTaskReward($db, (int)$buyer, (int)$buyer, $taskId, $id);
+            } catch (\Throwable) {
+                $credit = ['credited' => false, 'reason' => 'CREDIT_FAILED'];
+            }
+            return json(['data' => ['record' => $row, 'credit' => $credit]])->header(['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException|\JsonException) {
             if (isset($db) && $db instanceof \PDO && $db->inTransaction()) {
                 $db->rollBack();

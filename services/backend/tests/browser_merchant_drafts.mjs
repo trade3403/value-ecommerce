@@ -10,6 +10,10 @@ const browser=await chromium.launch({headless:true});
 async function login(name,merchant,hash){
  const page=await browser.newPage({viewport:{width:1280,height:800}});
  await page.goto('http://127.0.0.1:18763/'+hash);
+ const loginBtn=page.getByRole('button',{name:'登录',exact:true});
+ const logoutBtn=page.getByRole('button',{name:'退出登录',exact:true});
+ await Promise.race([loginBtn.waitFor({timeout:15000}),logoutBtn.waitFor({timeout:15000})]);
+ if(await logoutBtn.isVisible()){await logoutBtn.click();await loginBtn.waitFor();}
  await page.getByLabel('账号',{exact:true}).fill(name);
  await page.getByLabel('密码',{exact:true}).fill(process.env.VALUE_CI_PASSWORD);
  await page.getByLabel('商家编号',{exact:true}).fill(merchant);
@@ -29,36 +33,42 @@ try{
  const page=await login('merchant-a','ci-shop-a','#/products?size=20');
  await page.getByRole('button',{name:'新增商品草稿',exact:true}).click();
  let panel=editor(page);
- await panel.getByLabel('商家分类',{exact:true}).selectOption('101');
- await panel.getByLabel('平台三级分类',{exact:true}).selectOption('703');
+ const editorTab=name=>panel.getByRole('tab',{name,exact:true}).click();
+ await panel.getByLabel('商品分类',{exact:true}).selectOption('703');
  await panel.getByLabel('品牌',{exact:true}).selectOption('801');
  await panel.getByLabel('商品名称',{exact:true}).fill('Merchant browser proposal');
- await panel.getByLabel('SKU编码 1',{exact:true}).fill('MERCHANT-BROWSER-PROPOSAL-01');
- await panel.getByLabel('目录价格 1',{exact:true}).fill('12.50');
+ await editorTab('规格库存');
+ await panel.getByLabel('货号 1',{exact:true}).fill('MERCHANT-BROWSER-PROPOSAL-01');
+ await panel.getByLabel('售价 1',{exact:true}).fill('12.50');
+ await editorTab('基础信息');
  assert.equal(await panel.getByLabel('所属商家',{exact:true}).getAttribute('readonly'),'');
  assert.equal(await page.locator('.ant-drawer-open').count(),0);
  // Real image upload and authorization; no admin image endpoint from merchant.
  const requests=[];
  page.on('request',r=>{if(r.url().includes('/products/v2/images'))requests.push(r.url());});
- await panel.getByRole('button',{name:'管理商品图片',exact:true}).click();
  const fixtureRows=" FROM catalog_image_assets WHERE merchant_id=101 AND width_px=37 AND height_px=29 AND mime_type='image/png'";
  assert.equal(sql('SELECT COUNT(*)'+fixtureRows),'0');
- await panel.getByLabel('选择本地商品图片',{exact:true}).setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,'merchant-front.png'));
  const upload=page.waitForResponse(r=>r.url().endsWith('/merchant/products/v2/images/upload')&&r.request().method()==='POST');
- await panel.getByRole('button',{name:'上传图片',exact:true}).click();
+ await panel.getByLabel('上传主图',{exact:true}).setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,'merchant-front.png'));
  const response=await upload;assert.equal(response.status(),200);
  // Chromium can evict a no-store response body before the test reads it.
  // Verify the real HTTP status, app-parsed success notice and committed record instead.
- await panel.getByText('图片已上传至商家资源库，请选择关联位置',{exact:true}).waitFor();
+ await panel.getByText('图片已上传',{exact:true}).waitFor();
  assert.equal(sql('SELECT COUNT(*)'+fixtureRows),'1');
  const image={object_key:sql('SELECT object_key'+fixtureRows)};
  assert.match(image.object_key,/^catalog-images\/[0-9a-f]{32}\.png$/);
  assert.equal(sql("SELECT COUNT(*) FROM merchant_audit_event_records WHERE merchant_id=101 AND resource_kind='catalog_image_asset' AND action_code='upload_image' AND resource_reference='"+image.object_key+"'"),'1');
  assert.match(image.object_key,/^catalog-images\/[0-9a-f]{32}\.png$/);
- await panel.getByLabel('商品主图',{exact:true}).selectOption(image.object_key);
- await panel.getByLabel('添加轮播图',{exact:true}).selectOption(image.object_key);
- await panel.getByLabel('添加详情图',{exact:true}).selectOption(image.object_key);
- await panel.getByLabel('SKU 1 图片',{exact:true}).selectOption(image.object_key);
+ await panel.getByLabel('上传轮播图',{exact:true}).setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,'merchant-front.png'));
+ await panel.getByLabel('轮播图 1 替代文字',{exact:true}).waitFor();
+ await editorTab('商品详情');
+ await panel.getByLabel('商品详情',{exact:true}).click();
+ await panel.getByLabel('商品详情',{exact:true}).pressSequentially('详情说明');
+ await panel.getByLabel('插入详情图片',{exact:true}).setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,'merchant-front.png'));
+ await panel.locator('.catalog-detail-body img[data-object-key]').waitFor();
+ await editorTab('规格库存');
+ await panel.getByLabel('上传规格 1 图片',{exact:true}).setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,'merchant-front.png'));
+ await panel.getByRole('button',{name:'移除规格 1 图片',exact:true}).waitFor();
  await panel.getByTestId('catalog-image-preview').waitFor();
  await panel.getByTestId('catalog-image-preview').evaluate(img=>img.decode());
  assert.equal(await panel.getByTestId('catalog-image-preview').evaluate(img=>img.naturalWidth),37);
@@ -68,7 +78,7 @@ try{
  const draft=sql("SELECT CAST(id AS CHAR) FROM merchant_catalog_drafts WHERE merchant_id=101");
  assert.match(draft,/^[1-9][0-9]*$/);
  assert.equal(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.media.cover_key')) FROM merchant_catalog_draft_revisions WHERE merchant_id=101 AND draft_id="+draft+" AND revision=1"),image.object_key);
- assert.equal(await panel.getByLabel('商品主图',{exact:true}).inputValue(),image.object_key);
+ assert.equal(await panel.getByTestId('catalog-image-preview').getAttribute('data-object-key'),image.object_key);
  await panel.getByLabel('商品名称',{exact:true}).fill('Merchant browser revised');
  page.once('dialog',d=>d.dismiss());
  await panel.getByRole('button',{name:'返回商品列表',exact:true}).click();
@@ -96,12 +106,13 @@ try{
  assert.equal(await panel.getByLabel('商品名称',{exact:true}).inputValue(),'Product A');
  await panel.getByLabel('商品名称',{exact:true}).fill('Merchant existing product proposal');
  await save(page);
- assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+ assert.match(await page.evaluate(()=>sessionStorage.getItem('ve-merchant-session-token')||localStorage.getItem('ve-merchant-session-token')||''),/^[a-f0-9]{64}$/);
+ assert.equal(/[?&#](access_token|token)=/.test(page.url()),false);
  const other=await login('merchant-b','ci-shop-b','#/products/draft/'+draft);
  await editor(other).getByText('记录不存在或不可访问',{exact:true}).waitFor();
  assert.equal(await editor(other).getByLabel('商品名称',{exact:true}).count(),0);
  assert.equal(sql('SELECT id,name,status FROM products ORDER BY id'),before);
  assert.equal(sql('SELECT id,revision FROM catalog_product_drafts ORDER BY id'),platform);
- console.log('Merchant image browser: raw upload, verified preview, cover/gallery/detail/SKU draft association, merchant-only transport passed');
+ console.log('Merchant image browser: raw upload, verified preview, cover/gallery/detail/spec draft association, merchant-only transport passed');
  console.log('Merchant catalog browser: independent routes, create, revision, cancel unsaved navigation, list restore, existing product prefill, tenant rejection, formal rows unchanged passed');
 }finally{await browser.close();}

@@ -31,11 +31,12 @@
             v-for="cat in categories"
             :key="cat.key"
             class="mc-category"
-            :class="{ 'is-active': activeTab === cat.key }"
+            :class="['mc-category-' + cat.key, { 'is-active': activeTab === cat.key }]"
+            :aria-pressed="activeTab === cat.key"
             @click="onCategory(cat)"
           >
             <view class="mc-category-icon-wrap">
-              <image class="mc-category-icon" :src="icon(cat.icon || 'bell')" mode="aspectFit" />
+              <image class="mc-category-icon" :src="assetUrl('static/message-center/premium-v2/' + cat.key + '.svg')" mode="aspectFit" />
               <view v-if="cat.has_unread" class="mc-category-dot" />
             </view>
             <text class="mc-category-label">{{ cat.label }}</text>
@@ -61,18 +62,27 @@
         <template v-else>
           <view class="mc-section">
             <text class="mc-section-title">{{ sectionLabel }}</text>
-            <HomeButton class="mc-section-action" @click="toggleUnreadFilter">
+            <HomeButton
+              class="mc-section-action"
+              :class="{ 'is-filtered': unreadOnly }"
+              :aria-pressed="unreadOnly"
+              @click="toggleUnreadFilter"
+            >
+              <view class="mc-filter-icon" aria-hidden="true"></view>
               {{ unreadOnly ? '查看全部' : '仅看未读' }}
             </HomeButton>
           </view>
 
-          <AppListState
-            v-if="emptyState"
-            kind="empty"
-            :title="emptyState.title"
-            :description="emptyState.description"
-            :icon-src="icon('empty')"
-          />
+          <view v-if="emptyState" class="mc-premium-empty">
+            <image
+              class="mc-premium-empty-art"
+              :src="assetUrl('static/message-center/premium-v2/envelope.svg')"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text class="mc-premium-empty-title">{{ emptyState.title }}</text>
+            <text class="mc-premium-empty-desc">{{ emptyState.description }}</text>
+          </view>
 
           <template v-else>
             <view
@@ -87,7 +97,7 @@
 
               <view class="mc-card-copy">
                 <view class="mc-card-meta">
-                  <text class="mc-card-type">通知</text>
+                  <text class="mc-card-type">{{ item.category === 'order' ? '订单消息' : '系统通知' }}</text>
                   <text class="mc-card-time">{{ formatDisplayTime(item.published_at || item.received_at, '') }}</text>
                 </view>
                 <text class="mc-card-title">{{ item.title || '消息' }}</text>
@@ -124,6 +134,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -150,12 +162,19 @@ const totalCount = ref(0)
 const unreadOnly = ref(false)
 const activeTab = ref('notice')
 const unreadNotifications = ref('0')
+const unreadSystem = ref('0')
+const unreadOrders = ref('0')
 const unreadPrivate = ref('0')
 const savedScrollTop = ref(0)
 let requestSeq = 0
 
 const hasMore = computed(() => page.value * PAGE_SIZE < totalCount.value)
-const sectionLabel = computed(() => (unreadOnly.value ? '未读通知' : '全部通知'))
+const sectionLabel = computed(() => {
+  if (activeTab.value === 'order') {
+    return unreadOnly.value ? '未读订单消息' : '全部订单消息'
+  }
+  return unreadOnly.value ? '未读通知' : '全部通知'
+})
 const showMarkAll = computed(() => !fatalError.value)
 const canMarkAll = computed(() => (
   !marking.value
@@ -168,15 +187,15 @@ const categories = computed(() => ([
     key: 'notice',
     label: '系统通知',
     icon: 'bell',
-    has_unread: Number(unreadNotifications.value) > 0,
+    has_unread: Number(unreadSystem.value) > 0,
     action: 'filter',
   },
   {
     key: 'order',
     label: '订单消息',
     icon: 'order',
-    has_unread: false,
-    action: 'hint',
+    has_unread: Number(unreadOrders.value) > 0,
+    action: 'filter',
   },
   {
     key: 'chat',
@@ -191,8 +210,12 @@ const categories = computed(() => ([
 const emptyState = computed(() => {
   if (fatalError.value || items.value.length || bootLoading.value) return null
   return {
-    title: unreadOnly.value ? '暂无未读通知' : '暂无通知',
-    description: unreadOnly.value ? '当前没有未读通知' : '新的通知将在这里显示',
+    title: activeTab.value === 'order'
+      ? (unreadOnly.value ? '暂无未读订单消息' : '暂无订单消息')
+      : (unreadOnly.value ? '暂无未读通知' : '暂无通知'),
+    description: activeTab.value === 'order'
+      ? '订单状态更新将在这里显示'
+      : (unreadOnly.value ? '当前没有未读通知' : '新的通知将在这里显示'),
   }
 })
 
@@ -208,7 +231,7 @@ function mapApiError(err) {
   if (err?.status === 404) {
     return {
       title: '消息接口尚未开放',
-      description: err?.message || '生产环境可能尚未发布；隔离联调需 CONSUMER_API_ORIGIN 与 029',
+      description: err?.message || '这项服务暂未开放，请稍后重试',
       retryable: true,
     }
   }
@@ -234,6 +257,7 @@ function normalizeItem(row) {
   const summary = summaryRaw == null ? '' : String(summaryRaw).trim()
   return {
     public_id: id,
+    category: row?.category === 'order' ? 'order' : 'system',
     title: row?.title == null ? '' : String(row.title),
     summary: summary.length > 48 ? `${summary.slice(0, 48)}…` : summary,
     published_at: row?.published_at == null ? '' : String(row.published_at),
@@ -260,6 +284,8 @@ async function loadUnreadBadges() {
     const data = await consumerApi.messages.unreadCount()
     unreadNotifications.value = data?.notifications == null ? '0' : String(data.notifications)
     unreadPrivate.value = data?.private_messages == null ? '0' : String(data.private_messages)
+    unreadSystem.value = String(data?.system_notifications ?? data?.notifications ?? '0')
+    unreadOrders.value = String(data?.order_notifications ?? '0')
   } catch {
     /* 角标失败不阻断列表 */
   }
@@ -277,6 +303,7 @@ async function fetchPage(nextPage, { append = false } = {}) {
       page: nextPage,
       page_size: PAGE_SIZE,
       unread_only: unreadOnly.value ? '1' : '0',
+      category: activeTab.value === 'order' ? 'order' : 'system',
     })
     if (seq !== requestSeq) return
     if (!data || !Array.isArray(data.items)) throw new Error('消息响应格式无法识别。')
@@ -329,11 +356,10 @@ function onCategory(cat) {
     })
     return
   }
-  if (cat.action === 'hint') {
-    toast('订单消息分类字段尚未交付，当前展示全部通知')
-    activeTab.value = 'notice'
-    return
-  }
+  if (cat.key === activeTab.value) return
+  items.value = []
+  totalCount.value = 0
+  loadingMore.value = false
   activeTab.value = cat.key
   savedScrollTop.value = 0
   reload()
@@ -368,7 +394,7 @@ async function markAllRead() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

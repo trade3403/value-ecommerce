@@ -52,7 +52,7 @@ final class ProviderOps
             $sql .= ' WHERE p.status=?';
             $args[] = $status;
         }
-        $sql .= ' ORDER BY p.id';
+        $sql .= ' ORDER BY p.id DESC';
         return [$sql, $args];
     }
 

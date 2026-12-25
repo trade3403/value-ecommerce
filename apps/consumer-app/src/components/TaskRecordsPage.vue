@@ -76,6 +76,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -85,6 +87,7 @@ import AppPagination from './AppPagination.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime, taskDisplayTitle, taskKindLabel, taskStateLabel } from '../utils/display-labels.js'
 
 const DEFAULT_FILTERS = [
   { id: 'all', label: '全部' },
@@ -144,11 +147,11 @@ async function fetchPage(nextPage) {
       : rows.filter((row) => String(row.state || '') === activeFilter.value)
     const mapped = filtered.map((row) => ({
       id: String(row.id),
-      title: row.title || '任务提交',
+      title: taskDisplayTitle(row.title, row.kind),
       status: row.state || '',
-      status_label: row.state === 'unverified' ? '未核验' : (row.state || '—'),
-      subtitle: row.kind ? `类型：${row.kind}` : '',
-      created_at: row.created_at || '',
+      status_label: taskStateLabel(row.state),
+      subtitle: row.kind ? `类型：${taskKindLabel(row.kind)}` : '',
+      created_at: formatDisplayTime(row.created_at, ''),
     }))
     payload.value = {
       query_ok: true,
@@ -212,7 +215,7 @@ function openTasks() {
 function goBack() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/tasks/index' }) })
 }
-function toast(title) { uni.showToast({ title, icon: 'none' }) }
+function toast(title) { showConsumerToast({ title, icon: 'none' }) }
 
 onLoad((query) => {
   try { if (typeof uni.hideTabBar === 'function') uni.hideTabBar({ animation: false }) } catch { /* */ }

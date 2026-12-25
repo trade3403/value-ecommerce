@@ -274,7 +274,7 @@
 
 .order-btn {
   min-width: calc(var(--or) * 200);
-  min-height: calc(var(--or) * 84);
+  min-height: 48px;
   padding: 0 calc(var(--or) * 22);
   border-radius: calc(var(--or) * 42);
   border: 1px solid #d6d6d6;

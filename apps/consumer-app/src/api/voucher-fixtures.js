@@ -1,5 +1,5 @@
 /**
- * UI 预览我的代金券 / 详情。金额/门槛/有效期/范围/限制/状态由接口下发；
+ * UI 预览我的消费券 / 详情。金额/门槛/有效期/范围/限制/状态由接口下发；
  * 不定义兑换、抵扣、叠加规则；preview=true 仅为界面验收。
  */
 
@@ -13,13 +13,13 @@ const TABS = [
   { id: 'expired', label: '已失效' },
 ]
 
-const PREVIEW_FOOTER = '以上信息为代金券示例，具体以平台实际规则为准。'
+const PREVIEW_FOOTER = '以上信息为消费券示例，具体以平台实际规则为准。'
 
 function detailFields({
   scopeText,
   validityText,
   restrictionBullets,
-  amountLabel = '代金券（示例）',
+  amountLabel = '消费券（示例）',
   detailTitle,
   detailCondition,
 }) {
@@ -58,7 +58,7 @@ function buildSeedVouchers() {
       title: '全场通用券',
       amount: '20.00',
       display_amount: '20',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '满¥200可用',
       expires_at: '2026-12-31',
       expiry_label: '有效期至：2026-12-31',
@@ -90,7 +90,7 @@ function buildSeedVouchers() {
       title: '指定商品券',
       amount: '50.00',
       display_amount: '50',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '满¥500可用',
       expires_at: '2026-12-31',
       expiry_label: '有效期至：2026-12-31',
@@ -119,7 +119,7 @@ function buildSeedVouchers() {
       title: '本地生活券',
       amount: '10.00',
       display_amount: '10',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '满¥100可用',
       expires_at: '2026-12-20',
       expiry_label: '有效期至：2026-12-20',
@@ -148,7 +148,7 @@ function buildSeedVouchers() {
       title: '全场通用券',
       amount: '20.00',
       display_amount: '20',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '满¥200可用',
       expires_at: '2026-12-31',
       expiry_label: '已于 2026-12-05 使用',
@@ -170,7 +170,7 @@ function buildSeedVouchers() {
       title: '指定商品券',
       amount: '30.00',
       display_amount: '30',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '满¥300可用',
       expires_at: '2026-12-31',
       expiry_label: '已于 2026-12-03 使用',
@@ -192,7 +192,7 @@ function buildSeedVouchers() {
       title: '本地生活券',
       amount: '10.00',
       display_amount: '10',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '满¥100可用',
       expires_at: '2026-11-30',
       expiry_label: '已于 2026-11-30 失效',
@@ -268,10 +268,10 @@ export function buildVoucherList({
     page_size: size,
     total: filtered.length,
     truncated: filtered.length > start + size,
-    footer_note: '以上代金券金额及使用条件仅为示例，具体以平台实际规则为准。',
+    footer_note: '以上消费券金额及使用条件仅为示例，具体以平台实际规则为准。',
     source: 'ui_fixture',
     preview: true,
-    note: '代金券为 UI 预览样例；金额/门槛/状态以服务端为准，不定义抵扣或叠加规则。',
+    note: '消费券为 UI 预览样例；金额/门槛/状态以服务端为准，不定义抵扣或叠加规则。',
   }
 }
 
@@ -298,7 +298,7 @@ export function buildVoucherDetail(publicId) {
           style: 'disabled',
           path: '',
           can_use: false,
-          blocked_reason: '该代金券已使用。',
+          blocked_reason: '该消费券已使用。',
         }
       : {
           id: 'expired',
@@ -306,7 +306,7 @@ export function buildVoucherDetail(publicId) {
           style: 'disabled',
           path: '',
           can_use: false,
-          blocked_reason: '该代金券已失效。',
+          blocked_reason: '该消费券已失效。',
         }
 
   return {
@@ -315,7 +315,7 @@ export function buildVoucherDetail(publicId) {
     title: item.detail_title || item.title,
     amount: item.amount,
     display_amount: item.display_amount,
-    amount_label: item.detail_amount_label || item.amount_label || '代金券',
+    amount_label: item.detail_amount_label || item.amount_label || '消费券',
     condition_label: item.detail_condition_label || item.condition_label,
     expires_at: item.expires_at,
     expiry_label: item.expiry_label,
@@ -327,7 +327,7 @@ export function buildVoucherDetail(publicId) {
     policy_confirmed: item.policy_confirmed === true,
     source: 'ui_fixture',
     preview: true,
-    note: '代金券详情为 UI 预览样例；金额/门槛/范围/限制以服务端为准，不定义抵扣、叠加或兑换规则。',
+    note: '消费券详情为 UI 预览样例；金额/门槛/范围/限制以服务端为准，不定义抵扣、叠加或兑换规则。',
   }
 }
 
@@ -427,6 +427,6 @@ export function buildVoucherUsageList({
     source: 'ui_fixture',
     preview: true,
     policy_confirmed: false,
-    note: '代金券使用记录为 UI 预览样例；名称/金额/订单/时间/状态以服务端为准，不定义抵扣、过期或兑换规则。',
+    note: '消费券使用记录为 UI 预览样例；名称/金额/订单/时间/状态以服务端为准，不定义抵扣、过期或兑换规则。',
   }
 }

@@ -1,0 +1,13 @@
+-- 2026-12-21: platform user agreement / privacy policy, admin-configurable.
+
+CREATE TABLE IF NOT EXISTS legal_documents (
+ doc_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ title VARCHAR(80) NOT NULL,
+ version_label VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ body_text MEDIUMTEXT NOT NULL,
+ published TINYINT UNSIGNED NOT NULL DEFAULT 0,
+ actor_user_id BIGINT UNSIGNED NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY (doc_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

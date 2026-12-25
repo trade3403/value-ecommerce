@@ -2,7 +2,7 @@
   <AppPageLayout class="st-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="设置"
+        :title="props.mode === 'preferences' ? '通知偏好' : '设置'"
         manual-back
         :back-icon="assetUrl('static/settings/back.svg')"
         @back="back"
@@ -10,7 +10,7 @@
     </template>
 
     <view class="st-body">
-        <view class="st-card" role="list">
+        <view v-if="props.mode === 'center'" class="st-card" role="list">
           <HomeButton
             v-for="item in settingItems"
             :key="item.id"
@@ -36,59 +36,92 @@
         </view>
 
         <view
-          v-if="showPreferencePanel"
+          v-if="props.mode === 'preferences' && showPreferencePanel && !prefLoading && !prefError"
           class="st-card st-pref-card"
           role="list"
           aria-label="通知偏好明细"
         >
           <text class="st-pref-heading">应用内通知</text>
-          <HomeButton
+          <view
             v-for="pref in preferenceItems"
-            :key="`${pref.channel_kind}:${pref.topic_code}`"
-            class="st-row"
-            role="listitem"
-            :disabled="prefSaving"
-            :aria-label="`${pref.label}，${pref.enabled ? '已开启' : '已关闭'}`"
-            @click="togglePreference(pref)"
+            :key="prefKey(pref)"
+            class="st-row st-pref-row"
           >
             <view class="st-copy">
               <text class="st-title">{{ pref.label }}</text>
-              <text class="st-subtitle">{{ pref.channel_kind }} / {{ pref.topic_code }}</text>
+              <text class="st-subtitle">{{ pref.hint }}</text>
             </view>
-            <text class="st-pref-state" :class="{ 'is-on': pref.enabled }">
-              {{ prefSavingKey === prefKey(pref) ? '保存中…' : (pref.enabled ? '开' : '关') }}
-            </text>
-          </HomeButton>
-          <text v-if="!preferenceItems.length" class="st-pref-empty">暂无偏好记录，可点上方「通知偏好」开启订单通知</text>
+            <switch
+              :key="prefKey(pref) + ':' + pref.enabled + ':' + switchRevision"
+              :checked="pref.enabled"
+              :disabled="prefSaving || prefLoading"
+              color="#c91e1e"
+              class="st-switch"
+              :aria-label="pref.label"
+              @change="togglePreference(pref, $event)"
+            />
+          </view>
+          <text v-if="!preferenceItems.length" class="st-pref-empty">暂无通知偏好记录</text>
         </view>
 
+        <view
+          v-if="props.mode === 'preferences' && (authChecking || prefLoading)"
+          class="st-card st-message"
+        >正在加载通知偏好…</view>
+
+        <view
+          v-else-if="props.mode === 'preferences' && !authenticated"
+          class="st-card st-message"
+        >请登录后管理通知偏好</view>
+
+        <view
+          v-else-if="props.mode === 'preferences' && (prefError || !prefsCapability)"
+          class="st-card st-message"
+        >
+          <text>{{ prefError || '通知服务暂不可用' }}</text>
+          <HomeButton class="st-retry" @click="refreshAuth">重新加载</HomeButton>
+        </view>
+
+        <text
+          v-if="props.mode === 'preferences' && showPreferencePanel && !prefLoading && !prefError"
+          class="st-pref-note"
+        >根据需要开启或关闭消息提醒。</text>
+
         <HomeButton
-          class="st-logout"
+          v-if="props.mode === 'center'"
+          class="st-logout" 
           :class="{ 'is-disabled': !canLogout }"
           :disabled="!canLogout || loggingOut"
           :aria-disabled="!canLogout || loggingOut ? 'true' : 'false'"
           :aria-label="logoutLabel"
           @click="onLogout"
         >
-          <view class="st-icon-wrap">
-            <image class="st-icon" :src="assetUrl('static/settings/logout.svg')" mode="aspectFit" />
-          </view>
-          <view class="st-copy">
-            <text class="st-title">退出登录</text>
-            <text class="st-subtitle">{{ logoutSubtitle }}</text>
-          </view>
-          <image
-            class="st-chevron"
-            :src="assetUrl('static/settings/chevron.svg')"
-            mode="aspectFit"
-            aria-hidden="true"
-          />
+          <text class="st-logout-title">
+            {{ loggingOut ? '正在退出…' : '退出登录' }}
+          </text>
         </HomeButton>
     </view>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
@@ -104,6 +137,12 @@ import { openTabPage } from '../utils/tab.js'
  * B8-03 设置：二级页，无底部 TabBar。
  * 四项入口保持真实待接入状态；退出登录按会话状态启用，走既有 auth.logout，不伪造成功。
  */
+const props = defineProps({
+  mode: { type: String, default: 'center' },
+})
+const prefLoading = ref(false)
+const prefError = ref('')
+const switchRevision = ref(0)
 const authenticated = ref(false)
 const authChecking = ref(false)
 const loggingOut = ref(false)
@@ -113,12 +152,24 @@ const preferenceItems = ref([])
 const prefSaving = ref(false)
 const prefSavingKey = ref('')
 const prefsCapability = ref(true)
+const privacyStatus = ref('查看全文')
 
 const TOPIC_LABELS = {
   order: '订单通知',
   promo: '活动通知',
   system: '系统通知',
   chat: '私信通知',
+}
+
+const TOPIC_HINTS = {
+  order: '下单、发货、退款进度变化时提醒你',
+  promo: '优惠和活动消息',
+  system: '系统公告和账号提醒',
+  chat: '有新私信时提醒你',
+}
+
+const CHANNEL_HINTS = {
+  in_app: '应用内提醒',
 }
 
 const showPreferencePanel = computed(() => (
@@ -138,11 +189,12 @@ const settingItems = computed(() => [
     title: '通知偏好',
     status: notificationStatus.value,
     icon: 'static/settings/bell.svg',
+    path: '/pages/notification-preferences/index',
   },
   {
     id: 'privacy',
     title: '隐私政策',
-    status: '正式文本未发布',
+    status: privacyStatus.value,
     icon: 'static/settings/lock.svg',
     path: '/pages/privacy/index',
   },
@@ -166,7 +218,8 @@ function mapPreference(row) {
     channel_kind: channel,
     topic_code: topic,
     enabled: row?.enabled === true,
-    label: TOPIC_LABELS[topic] || (topic ? `主题 ${topic}` : '通知项'),
+    label: TOPIC_LABELS[topic] || '其他通知',
+    hint: TOPIC_HINTS[topic] || CHANNEL_HINTS[channel] || '应用内提醒',
   }
 }
 
@@ -180,83 +233,63 @@ const logoutSubtitle = computed(() => {
 const logoutLabel = computed(() => `退出登录，${logoutSubtitle.value}`)
 
 function back() {
-  uni.navigateBack({ fail: () => openTabPage('/pages/mine/index') })
+  uni.navigateBack({
+    fail: () => {
+      if (props.mode === 'preferences') {
+        uni.redirectTo({ url: '/pages/settings/index' })
+      } else {
+        openTabPage('/pages/mine/index')
+      }
+    },
+  })
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
-async function onSettingClick(item) {
-  if (item?.id === 'notifications' && hasRealConsumerApi() && authenticated.value) {
-    if (!prefsCapability.value) {
-      toast('通知偏好接口未启用')
-      return
-    }
-    if (preferenceItems.value.some((row) => row.topic_code === 'order')) {
-      toast('可在下方明细开关各主题')
-      return
-    }
-    try {
-      await consumerApi.notificationPreferences.update({
-        channel_kind: 'in_app',
-        topic_code: 'order',
-        enabled: true,
-      })
-      toast('已开启订单通知')
-      await refreshNotificationHint()
-    } catch (err) {
-      if (err?.status === 503 || err?.code === 'CAPABILITY_DISABLED') {
-        prefsCapability.value = false
-        notificationStatus.value = '接口未启用'
-        toast('通知偏好接口未启用')
-      } else {
-        toast(err?.message || '保存失败')
-      }
-    }
-    return
-  }
+function onSettingClick(item) {
   if (item?.path) {
     uni.navigateTo({
       url: item.path,
-      fail: () => toast(item.status || '页面尚未接通'),
+      fail: () => toast('页面加载失败，请重试'),
     })
-    return
   }
-  toast(item.status)
 }
 
-async function togglePreference(pref) {
+async function togglePreference(pref, event) {
+  const enabled = event?.detail?.value
+
   if (!pref?.topic_code || prefSaving.value) return
+  if (typeof enabled !== 'boolean') return
+  if (enabled === pref.enabled) return
+
   prefSaving.value = true
   prefSavingKey.value = prefKey(pref)
+
   try {
-    const data = await consumerApi.notificationPreferences.update({
+    await consumerApi.notificationPreferences.update({
       channel_kind: pref.channel_kind || 'in_app',
       topic_code: pref.topic_code,
-      enabled: !pref.enabled,
+      enabled,
     })
-    const next = mapPreference(data?.record || data || {
-      ...pref,
-      enabled: !pref.enabled,
-    })
-    preferenceItems.value = preferenceItems.value.map((row) => (
-      prefKey(row) === prefKey(pref) ? next : row
-    ))
-    const enabled = preferenceItems.value.filter((row) => row.enabled).length
-    notificationStatus.value = `已配置 ${preferenceItems.value.length} 项（${enabled} 项开启）`
-    toast(next.enabled ? '已开启' : '已关闭')
-  } catch (err) {
-    if (err?.status === 503 || err?.code === 'CAPABILITY_DISABLED') {
-      prefsCapability.value = false
-      notificationStatus.value = '接口未启用'
-      toast('通知偏好接口未启用')
-    } else {
-      toast(err?.message || '保存失败')
+
+    await refreshNotificationHint()
+
+    const saved = preferenceItems.value.find(
+      row => prefKey(row) === prefKey(pref)
+    )
+
+    if (!saved || saved.enabled !== enabled) {
+      throw new Error('暂时无法确认保存结果，请重新加载')
     }
+  } catch (err) {
+    toast(err?.message || '保存失败')
+    await refreshNotificationHint()
   } finally {
     prefSaving.value = false
     prefSavingKey.value = ''
+    switchRevision.value += 1
   }
 }
 
@@ -264,20 +297,44 @@ async function refreshNotificationHint() {
   notificationStatus.value = '设置项待配置'
   preferenceItems.value = []
   prefsCapability.value = true
-  if (!hasRealConsumerApi() || !getConsumerToken()) return
+  prefError.value = ''
+
+  if (!getConsumerToken()) return
+
+  if (!hasRealConsumerApi()) {
+    prefError.value = '通知服务暂不可用'
+    return
+  }
+
+  prefLoading.value = true
+
   try {
     const data = await consumerApi.notificationPreferences.list()
-    const items = Array.isArray(data?.items) ? data.items.map(mapPreference).filter((row) => row.topic_code) : []
+
+    if (!Array.isArray(data?.items)) {
+      throw new Error('通知偏好响应格式异常')
+    }
+
+    const items = data.items.map(mapPreference)
+      .filter(row => row.topic_code)
+
     preferenceItems.value = items
-    const enabled = items.filter((row) => row.enabled === true).length
+
+    const enabled = items.filter(row => row.enabled).length
+
     notificationStatus.value = items.length
       ? `已配置 ${items.length} 项（${enabled} 项开启）`
-      : '暂无偏好记录，点击开启订单通知'
+      : '暂无偏好记录'
+
   } catch (err) {
     if (err?.status === 503 || err?.code === 'CAPABILITY_DISABLED') {
       prefsCapability.value = false
-      notificationStatus.value = '接口未启用'
     }
+
+    notificationStatus.value = '服务暂不可用'
+    prefError.value = '通知偏好加载失败，请重试'
+  } finally {
+    prefLoading.value = false
   }
 }
 
@@ -304,7 +361,7 @@ async function onLogout() {
   if (!canLogout.value) return
 
   const confirmed = await new Promise((resolve) => {
-    uni.showModal({
+    showConsumerConfirm({
       title: '退出登录',
       content: '确认退出当前消费者账号？',
       confirmText: '退出',
@@ -329,8 +386,21 @@ async function onLogout() {
   }
 }
 
+async function refreshPrivacyStatus() {
+  try {
+    const data = await consumerApi.accountSecurity.privacy()
+    const item = data?.item || data || {}
+    privacyStatus.value = item.published === true && String(item.body || '').trim()
+      ? '查看全文'
+      : '正式文本尚未发布'
+  } catch {
+    privacyStatus.value = '查看全文'
+  }
+}
+
 onShow(() => {
-  refreshAuth()
+  if (!prefSaving.value) refreshAuth()
+  if (props.mode === 'center') refreshPrivacyStatus()
 })
 </script>
 

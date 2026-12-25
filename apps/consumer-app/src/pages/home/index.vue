@@ -53,11 +53,11 @@
           circular
           @change="slide = $event.detail.current"
         >
-          <swiper-item v-for="item in banners" :key="item.title">
+          <swiper-item v-for="item in banners" :key="item.id || item.title">
             <image
-              v-if="item.art"
+              v-if="item.src"
               class="banner-art"
-              :src="assetUrl(item.art)"
+              :src="item.src"
               mode="aspectFill"
               :aria-label="item.title"
             />
@@ -67,7 +67,7 @@
         <view class="banner-controls" aria-hidden="false">
           <HomeButton
             v-for="(item, index) in banners"
-            :key="item.title"
+            :key="item.id || item.title"
             class="banner-control"
             :aria-label="'切换横幅：' + item.title"
             :aria-pressed="slide === index"
@@ -83,6 +83,7 @@
           v-for="feature in features"
           :key="feature.label"
           class="feature"
+          :aria-label="feature.label"
           @click="activateFeature(feature)"
         >
           <view class="feature-icon">
@@ -130,17 +131,17 @@
         <view class="categories" role="tablist" aria-label="商品分类">
           <HomeButton
             v-for="category in categories"
-            :key="category"
+            :key="category.label"
             class="category"
             role="tab"
-            :aria-pressed="selectedCategory === category"
-            :class="{ selected: selectedCategory === category }"
-            @click="selectedCategory = category"
+            :aria-pressed="selectedCategory === category.label"
+            :class="{ selected: selectedCategory === category.label }"
+            @click="selectCategory(category)"
           >
-            <text class="category-label">{{ category }}</text>
+            <text class="category-label">{{ category.label }}</text>
             <!-- Absolute underline: does not affect text baseline alignment -->
             <view
-              v-if="selectedCategory === category"
+              v-if="selectedCategory === category.label"
               class="category-underline"
               aria-hidden="true"
             />
@@ -153,12 +154,16 @@
             <HomeButton class="product-detail" @click="openProduct(product)">
               <view class="product-photo-wrap">
                 <image
+                  v-if="product.cover_url"
                   class="product-photo"
                   :src="product.cover_url"
                   mode="aspectFill"
                   lazy-load
                   aria-hidden="true"
                 />
+                <view v-else class="product-photo-fallback" aria-hidden="true">
+                  <HomeIcon name="bag" />
+                </view>
                 <!-- Fixture photos already include badges; only overlay for live API products -->
                 <view v-if="!product.preview && product.badges?.length" class="product-badges">
                   <text v-for="badge in product.badges" :key="badge" class="product-badge">{{ badge }}</text>
@@ -170,8 +175,8 @@
                 <text class="price">{{ product.display_price }}</text>
               </view>
             </HomeButton>
-            <HomeButton class="product-cart" :aria-label="'查看商品：' + product.name" @click="openProduct(product)">
-              <HomeIcon name="cart" />
+            <HomeButton class="product-cart" :aria-label="'加入购物车：' + product.name" @click="addCart(product)">
+              <view class="product-cart-glyph"><HomeIcon name="cart" /></view>
             </HomeButton>
           </view>
         </view>
@@ -195,34 +200,39 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../../utils/consumer-toast.js";
+
 import HomeButton from '../../components/HomeButton.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import HomeIcon from '../../components/HomeIcon.vue'
 import AppPageLayout from '../../components/AppPageLayout.vue'
 import { consumerApi } from '../../api/consumer.js'
 import { PRODUCT_UI_FIXTURES } from '../../api/product-fixtures.js'
-import { assetUrl } from '../../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../../utils/assets.js'
 import { catalogDisplayPrice } from '../../utils/cart-snapshot-map.js'
 import { hasRealConsumerApi } from '../../utils/consumer-api-mode.js'
 import { openTabPage } from '../../utils/tab.js'
+import { runCatalogAddToCart } from '../../utils/add-to-cart.js'
 
 const headerActions = [
   { label: '消息', icon: 'message-white' },
   { label: '扫码', icon: 'scan-white' },
 ]
 
-const banners = [
-  { title: '价值消费 让生活更有价值', art: 'static/home/hero.webp' },
-  { title: '发现生活好物' },
-  { title: '探索本地生活' },
+const fallbackBanners = [
+  { id: 'fallback-1', title: '价值消费 让生活更有价值', src: assetUrl('static/home/hero.webp') },
+  { id: 'fallback-2', title: '发现生活好物', src: assetUrl('static/home/carousel-gift.webp') },
+  { id: 'fallback-3', title: '探索本地生活', src: assetUrl('static/home/carousel-food.webp') },
 ]
+const banners = ref(fallbackBanners.map((item) => ({ ...item })))
 
 const features = [
   { label: '贡献值', art: 'static/home/coin.webp' },
-  { label: '券包', art: 'static/home/ticket.webp' },
-  { label: '本地生活', art: 'static/home/location.webp' },
-  { label: '激励视频', art: 'static/home/video.webp' },
-  { label: '签到', art: 'static/home/checkin.webp' },
+  { label: '券包', art: 'static/home/ticket-customer-v3.webp' },
+  { label: '本地生活', art: 'static/home/location-customer-v3.webp' },
+  { label: '激励视频', art: 'static/home/video-customer-v3.webp' },
+  { label: '签到', art: 'static/home/checkin-customer-v3.webp' },
 ]
 
 const localItems = [
@@ -231,7 +241,14 @@ const localItems = [
   { label: '休闲娱乐', art: 'static/home/local_leisure-full.png' },
 ]
 
-const categories = ['精选好物', '热门推荐', '日用百货', '食品饮品', '家居生活']
+const HOME_TABS = [
+  { label: '品质好物', aliases: [] },
+  { label: '生活用品', aliases: ['日用百货', '本地生活'] },
+  { label: '食品生鲜', aliases: [] },
+  { label: '数码家电', aliases: ['手机数码', '家用电器', '电脑办公'] },
+]
+const FIXTURE_CATEGORIES = ['精选好物', '热门推荐', '日用百货', '食品饮品', '家居生活']
+  .map((label) => ({ label, id: '' }))
 
 // 目录未开放时的视觉兜底：复用已有详情 fixture id，点击可进详情（非正式可售）。
 const designPreviewProducts = PRODUCT_UI_FIXTURES.slice(0, 6).map((item, index) => ({
@@ -243,7 +260,11 @@ const designPreviewProducts = PRODUCT_UI_FIXTURES.slice(0, 6).map((item, index) 
 
 const keyword = ref('')
 const slide = ref(0)
-const selectedCategory = ref(categories[0])
+const categories = ref(
+  (hasRealConsumerApi() ? HOME_TABS : FIXTURE_CATEGORIES).map((item) => ({ ...item })),
+)
+const selectedCategory = ref(categories.value[0].label)
+const selectedCategoryId = ref('')
 const catalogLoading = ref(false)
 const catalogError = ref('')
 const products = ref([])
@@ -251,15 +272,74 @@ const usingDesignPreview = ref(false)
 
 const visibleProducts = computed(() => {
   const list = products.value
-  if (selectedCategory.value === categories[0]) return list
+  if (hasRealConsumerApi()) return list
+  if (selectedCategory.value === categories.value[0].label) return list
   return list.filter((product) => product.category_name === selectedCategory.value)
 })
+
+function categoryRows(payload) {
+  if (Array.isArray(payload?.items)) return payload.items
+  if (Array.isArray(payload)) return payload
+  return []
+}
+
+function findCategoryIdByName(nodes, name) {
+  for (const node of nodes || []) {
+    if (node?.name === name && node?.id != null) return String(node.id)
+    const nested = findCategoryIdByName(node?.children, name)
+    if (nested) return nested
+  }
+  return ''
+}
+
+function resolveHomeTabId(tab, rows) {
+  const names = [tab.label, ...(tab.aliases || [])]
+  for (const name of names) {
+    const id = findCategoryIdByName(rows, name)
+    if (id) return id
+  }
+  return ''
+}
+
+async function loadCategories() {
+  if (!hasRealConsumerApi()) {
+    categories.value = FIXTURE_CATEGORIES.map((item) => ({ ...item }))
+    return
+  }
+  try {
+    const rows = categoryRows(await consumerApi.categories.list())
+    categories.value = HOME_TABS.map((tab, index) => ({
+      label: tab.label,
+      aliases: tab.aliases,
+      id: index === 0 ? '' : resolveHomeTabId(tab, rows),
+    }))
+    const current = categories.value.find((item) => item.label === selectedCategory.value)
+    selectedCategoryId.value = current?.id || ''
+  } catch {
+    categories.value = HOME_TABS.map((tab, index) => ({
+      label: tab.label,
+      aliases: tab.aliases,
+      id: '',
+    }))
+  }
+}
+
+async function selectCategory(category) {
+  selectedCategory.value = category.label
+  selectedCategoryId.value = category.id || ''
+  if (hasRealConsumerApi() && category.label !== categories.value[0].label && !selectedCategoryId.value) {
+    await loadCategories()
+    const current = categories.value.find((item) => item.label === category.label)
+    selectedCategoryId.value = current?.id || ''
+  }
+  if (hasRealConsumerApi()) await loadProducts()
+}
 
 function normalizeProduct(item) {
   if (!item || typeof item.name !== 'string') return null
   const id = item.id == null ? '' : String(item.id).trim()
   if (!id) return null
-  return { ...item, id, display_price: catalogDisplayPrice(item) }
+  return { ...item, id, cover_url: catalogMediaUrl(item.cover_url), display_price: catalogDisplayPrice(item) }
 }
 
 function isCatalogUnavailable(error) {
@@ -281,7 +361,9 @@ async function loadProducts() {
     usingDesignPreview.value = false
   }
   try {
-    const result = await consumerApi.products.list({ page: 1, page_size: 6 })
+    const params = { page: 1, page_size: realApi ? 12 : 6 }
+    if (realApi && selectedCategoryId.value) params.category_id = selectedCategoryId.value
+    const result = await consumerApi.products.list(params)
     if (!Array.isArray(result?.items)) {
       if (realApi) catalogError.value = '商品目录返回格式尚未确认。'
       return
@@ -316,6 +398,14 @@ async function loadProducts() {
   }
 }
 
+async function addCart(product) {
+  await runCatalogAddToCart(product, {
+    toast: (title) => showConsumerToast({ title, icon: 'none' }),
+    goLogin: () => uni.navigateTo({ url: '/pages/account/index' }),
+    goDetail: (id) => openProduct({ id }),
+  })
+}
+
 function openProduct(product) {
   const id = product?.id == null ? '' : String(product.id).trim()
   if (!id) {
@@ -326,28 +416,63 @@ function openProduct(product) {
   uni.navigateTo({ url: '/pages/detail/index?id=' + encodeURIComponent(id) })
 }
 
-onMounted(loadProducts)
+async function loadBanners() {
+  if (!hasRealConsumerApi()) {
+    banners.value = fallbackBanners.map((item) => ({ ...item }))
+    slide.value = 0
+    return
+  }
+  try {
+    const result = await consumerApi.homeBanners.list()
+    const items = Array.isArray(result?.items) ? result.items : []
+    const next = items.map((item) => {
+      const id = item?.id == null ? '' : String(item.id).trim()
+      const title = typeof item?.title === 'string' ? item.title.trim() : ''
+      const src = catalogMediaUrl(item?.image_url)
+      if (!id || !title || !src) return null
+      return { id, title, src }
+    }).filter(Boolean)
+    banners.value = next.length ? next : fallbackBanners.map((item) => ({ ...item }))
+    if (slide.value >= banners.value.length) slide.value = 0
+  } catch {
+    banners.value = fallbackBanners.map((item) => ({ ...item }))
+    slide.value = 0
+  }
+}
+
+onShow(async () => {
+  await loadBanners()
+  await loadCategories()
+  await loadProducts()
+})
 
 function activateFeature(feature) {
+  const tabRoutes = {
+    商品商城: '/pages/mall/index',
+    短视频: '/pages/video/index',
+    任务中心: '/pages/tasks/index',
+    签到: '/pages/tasks/index',
+  }
+  if (tabRoutes[feature.label]) {
+    openTabPage(tabRoutes[feature.label])
+    return
+  }
   const routes = {
+    消费值: '/pages/contribution/index',
     贡献值: '/pages/contribution/index',
     券包: '/pages/coupons/index',
     本地生活: '/pages/local-life/index',
     激励视频: '/pages/reward-video/index',
     礼包专区: '/pages/gifts/index',
-    签到: '/pages/tasks/index',
     大牌点餐: '/pages/food/index',
     商家入驻: '/pages/merchant-join/index',
     扫码支付: '/pages/scan-pay/index',
-  }
-  if (feature.label === '签到') {
-    openTabPage('/pages/tasks/index')
-    return
+    客服中心: '/pages/support/index',
   }
   if (routes[feature.label]) {
     uni.navigateTo({
       url: routes[feature.label],
-      fail: () => uni.showToast({ title: '暂时无法打开页面', icon: 'none' }),
+      fail: () => showConsumerToast({ title: '暂时无法打开页面', icon: 'none' }),
     })
     return
   }
@@ -358,14 +483,14 @@ function openFeature(title, options = {}) {
   if (title === '消息') {
     uni.navigateTo({
       url: '/pages/messages/index',
-      fail: () => uni.showToast({ title: '暂时无法打开消息中心', icon: 'none' }),
+      fail: () => showConsumerToast({ title: '暂时无法打开消息中心', icon: 'none' }),
     })
     return
   }
   if (title === '扫码' || title === '扫码支付') {
     uni.navigateTo({
       url: '/pages/scan-pay/index',
-      fail: () => uni.showToast({ title: '暂时无法打开扫码支付', icon: 'none' }),
+      fail: () => showConsumerToast({ title: '暂时无法打开扫码支付', icon: 'none' }),
     })
     return
   }
@@ -377,7 +502,7 @@ function openFeature(title, options = {}) {
   if (known[title]) {
     uni.navigateTo({
       url: known[title],
-      fail: () => uni.showToast({ title: '暂时无法打开页面', icon: 'none' }),
+      fail: () => showConsumerToast({ title: '暂时无法打开页面', icon: 'none' }),
     })
     return
   }
@@ -386,14 +511,14 @@ function openFeature(title, options = {}) {
     .join('&')
   uni.navigateTo({
     url: '/pages/unavailable/index?' + params,
-    fail: () => uni.showToast({ title: '暂时无法打开页面', icon: 'none' }),
+    fail: () => showConsumerToast({ title: '暂时无法打开页面', icon: 'none' }),
   })
 }
 
 function search() {
   const query = keyword.value.trim()
   if (!query) {
-    uni.showToast({ title: '请输入搜索关键词', icon: 'none' })
+    showConsumerToast({ title: '请输入搜索关键词', icon: 'none' })
     return
   }
   uni.navigateTo({ url: '/pages/search/index?q=' + encodeURIComponent(query) })

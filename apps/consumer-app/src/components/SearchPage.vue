@@ -1,4 +1,5 @@
 <template>
+  <view class="search-page-root">
   <AppPageLayout class="search-page" :show-tab-bar="false" @reach-bottom="loadMore">
     <template #nav>
       <AppNavBar manual-back @back="back">
@@ -48,7 +49,13 @@
         <text>价格</text>
         <view class="search-sort-icon"><HomeIcon name="price-sort" inherit-size /></view>
       </HomeButton>
-      <HomeButton class="search-sort-item" aria-label="筛选" @click="openFilter">
+      <HomeButton
+        class="search-sort-item"
+        :class="{ 'is-active': filterActive }"
+        aria-label="筛选"
+        :aria-expanded="filterOpen ? 'true' : 'false'"
+        @click="openFilter"
+      >
         <text>筛选</text>
         <view class="search-sort-icon is-filter"><HomeIcon name="filter" inherit-size /></view>
       </HomeButton>
@@ -110,9 +117,95 @@
         </template>
     </view>
   </AppPageLayout>
+
+    <view v-if="filterOpen" class="search-filter-mask" role="presentation" @click="closeFilter">
+      <view class="search-filter-sheet" role="dialog" aria-modal="true" aria-label="筛选商品" @click.stop>
+        <view class="search-filter-head">
+          <text class="search-filter-title">筛选</text>
+          <HomeButton class="search-filter-close" aria-label="关闭筛选" @click="closeFilter">关闭</HomeButton>
+        </view>
+        <scroll-view scroll-y class="search-filter-body">
+          <text class="search-filter-label">分类</text>
+          <view class="search-filter-chips">
+            <HomeButton
+              class="search-filter-chip"
+              :class="{ 'is-on': draftCategoryId === '' }"
+              aria-label="全部分类"
+              :aria-pressed="draftCategoryId === '' ? 'true' : 'false'"
+              @click="draftCategoryId = ''"
+            >全部分类</HomeButton>
+            <HomeButton
+              v-for="cat in filterCategories"
+              :key="cat.id"
+              class="search-filter-chip"
+              :class="{ 'is-on': draftCategoryId === cat.id }"
+              :aria-label="cat.label"
+              :aria-pressed="draftCategoryId === cat.id ? 'true' : 'false'"
+              @click="draftCategoryId = cat.id"
+            >{{ cat.label }}</HomeButton>
+          </view>
+          <text class="search-filter-label">价格区间</text>
+          <view class="search-filter-price">
+            <input
+              class="search-filter-input"
+              type="digit"
+              :value="draftMinPrice"
+              maxlength="12"
+              aria-label="最低价"
+              placeholder="最低价"
+              @input="draftMinPrice = $event.detail.value"
+            />
+            <text class="search-filter-dash">-</text>
+            <input
+              class="search-filter-input"
+              type="digit"
+              :value="draftMaxPrice"
+              maxlength="12"
+              aria-label="最高价"
+              placeholder="最高价"
+              @input="draftMaxPrice = $event.detail.value"
+            />
+          </view>
+          <text class="search-filter-label">配送</text>
+          <view class="search-filter-chips">
+            <HomeButton
+              class="search-filter-chip"
+              :class="{ 'is-on': draftFreeShipping === '' }"
+              aria-label="不限包邮"
+              @click="draftFreeShipping = ''"
+            >不限</HomeButton>
+            <HomeButton
+              class="search-filter-chip"
+              :class="{ 'is-on': draftFreeShipping === '1' }"
+              aria-label="只看包邮"
+              @click="draftFreeShipping = '1'"
+            >包邮</HomeButton>
+            <HomeButton
+              class="search-filter-chip"
+              :class="{ 'is-on': draftShippingMode === 'express' }"
+              aria-label="快递配送"
+              @click="draftShippingMode = draftShippingMode === 'express' ? '' : 'express'"
+            >快递配送</HomeButton>
+            <HomeButton
+              class="search-filter-chip"
+              :class="{ 'is-on': draftShippingMode === 'pickup' }"
+              aria-label="到店自提"
+              @click="draftShippingMode = draftShippingMode === 'pickup' ? '' : 'pickup'"
+            >到店自提</HomeButton>
+          </view>
+        </scroll-view>
+        <view class="search-filter-actions">
+          <HomeButton class="search-filter-reset" aria-label="重置筛选" @click="resetDraftFilter">重置</HomeButton>
+          <HomeButton class="search-filter-apply" aria-label="确定筛选" @click="applyFilter">确定</HomeButton>
+        </view>
+      </view>
+    </view>
+  </view>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -121,10 +214,10 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import { consumerApi } from '../api/consumer.js'
-import { getConsumerToken } from '../api/client.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { catalogDisplayPrice } from '../utils/cart-snapshot-map.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { runCatalogAddToCart } from '../utils/add-to-cart.js'
 
 
 const PAGE_SIZE = 10
@@ -132,6 +225,10 @@ const query = ref('')
 const categoryId = ref('')
 const sortKey = ref('comprehensive')
 const priceOrder = ref('asc')
+const minPrice = ref('')
+const maxPrice = ref('')
+const freeShipping = ref('')
+const shippingMode = ref('')
 const products = ref([])
 const page = ref(1)
 const total = ref(0)
@@ -139,6 +236,13 @@ const serverHasMore = ref(null)
 const loading = ref(false)
 const loadingMore = ref(false)
 const error = ref('')
+const filterOpen = ref(false)
+const filterCategories = ref([])
+const draftCategoryId = ref('')
+const draftMinPrice = ref('')
+const draftMaxPrice = ref('')
+const draftFreeShipping = ref('')
+const draftShippingMode = ref('')
 let requestSeq = 0
 
 const hasMore = computed(() => (
@@ -146,11 +250,15 @@ const hasMore = computed(() => (
     ? serverHasMore.value
     : products.value.length < total.value
 ))
-const emptyText = computed(() => (
-  query.value.trim()
-    ? `没有找到与“${query.value.trim()}”相关的商品。`
-    : '请输入关键词搜索商品。'
+const filterActive = computed(() => Boolean(
+  categoryId.value || minPrice.value || maxPrice.value || freeShipping.value || shippingMode.value
 ))
+const emptyText = computed(() => {
+  if (filterActive.value) return '没有符合筛选条件的商品。'
+  if (query.value.trim()) return `没有找到与“${query.value.trim()}”相关的商品。`
+  if (categoryId.value) return '这个分类暂无商品。'
+  return '请输入关键词搜索商品。'
+})
 const priceSortLabel = computed(() => (
   sortKey.value === 'price'
     ? (priceOrder.value === 'asc' ? '价格从低到高' : '价格从高到低')
@@ -162,15 +270,18 @@ function displayPrice(item) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function normalizeProduct(item) {
   if (!item || typeof item.name !== 'string') return null
   const id = item.id == null ? '' : String(item.id).trim()
   return id ? { ...item, id, display_price: catalogDisplayPrice(item) } : null
+}
+
+function moneyText(value) {
+  const raw = String(value || '').trim()
+  return /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(raw) ? raw : ''
 }
 
 function buildParams(nextPage) {
@@ -180,18 +291,23 @@ function buildParams(nextPage) {
   }
   const keyword = query.value.trim()
   if (keyword) params.keyword = keyword
-  if (hasRealConsumerApi()) {
-    if (categoryId.value && /^\d+$/.test(categoryId.value)) params.category_id = categoryId.value
-    return params
-  }
-  // fixture/数值 ID 待正式目录按 ID 过滤；当前仅类目名称可走 category 参数。
-  if (categoryId.value && !/^fixture-/i.test(categoryId.value) && !/^\d+$/.test(categoryId.value)) {
-    params.category = categoryId.value
-  }
+  if (categoryId.value && /^\d+$/.test(categoryId.value)) params.category_id = categoryId.value
   if (sortKey.value === 'sales') params.sort = 'sales'
   if (sortKey.value === 'price') {
     params.sort = 'price'
     params.order = priceOrder.value
+  }
+  if (sortKey.value === 'comprehensive') params.sort = 'comprehensive'
+  const min = moneyText(minPrice.value)
+  const max = moneyText(maxPrice.value)
+  if (min) params.min_price = min
+  if (max) params.max_price = max
+  if (freeShipping.value === '1' || freeShipping.value === '0') params.free_shipping = freeShipping.value
+  if (shippingMode.value === 'express' || shippingMode.value === 'pickup') params.shipping_mode = shippingMode.value
+  if (hasRealConsumerApi()) return params
+  // fixture/数值 ID 待正式目录按 ID 过滤；当前仅类目名称可走 category 参数。
+  if (categoryId.value && !/^fixture-/i.test(categoryId.value) && !/^\d+$/.test(categoryId.value)) {
+    params.category = categoryId.value
   }
   return params
 }
@@ -260,7 +376,58 @@ function setSort(key) {
 }
 
 function openFilter() {
-  toast('筛选条件待正式接口确认')
+  draftCategoryId.value = categoryId.value
+  draftMinPrice.value = minPrice.value
+  draftMaxPrice.value = maxPrice.value
+  draftFreeShipping.value = freeShipping.value
+  draftShippingMode.value = shippingMode.value
+  filterOpen.value = true
+  if (!filterCategories.value.length) loadFilterCategories()
+}
+
+function closeFilter() {
+  filterOpen.value = false
+}
+
+function resetDraftFilter() {
+  draftCategoryId.value = ''
+  draftMinPrice.value = ''
+  draftMaxPrice.value = ''
+  draftFreeShipping.value = ''
+  draftShippingMode.value = ''
+}
+
+function applyFilter() {
+  const min = moneyText(draftMinPrice.value)
+  const max = moneyText(draftMaxPrice.value)
+  if ((draftMinPrice.value && !min) || (draftMaxPrice.value && !max)) {
+    toast('请输入正确的价格')
+    return
+  }
+  if (min && max && Number(min) > Number(max)) {
+    toast('最低价不能高于最高价')
+    return
+  }
+  categoryId.value = draftCategoryId.value
+  minPrice.value = min
+  maxPrice.value = max
+  freeShipping.value = draftFreeShipping.value
+  shippingMode.value = draftShippingMode.value
+  filterOpen.value = false
+  return reload()
+}
+
+async function loadFilterCategories() {
+  try {
+    const result = await consumerApi.categories.list()
+    const rows = Array.isArray(result?.items) ? result.items : (Array.isArray(result) ? result : [])
+    filterCategories.value = rows.map((row) => ({
+      id: row?.id == null ? '' : String(row.id),
+      label: String(row?.name || '').trim(),
+    })).filter((row) => row.id && row.label)
+  } catch {
+    filterCategories.value = []
+  }
 }
 
 function openDetail(item) {
@@ -269,16 +436,12 @@ function openDetail(item) {
   uni.navigateTo({ url: `/pages/detail/index?id=${encodeURIComponent(id)}` })
 }
 
-function addCart(item) {
-  if (item?.preview) {
-    toast('预览样例，非正式商品')
-    return
-  }
-  if (!getConsumerToken()) {
-    uni.navigateTo({ url: '/pages/account/index' })
-    return
-  }
-  toast('购物车接口尚未接入')
+async function addCart(item) {
+  await runCatalogAddToCart(item, {
+    toast,
+    goLogin: () => uni.navigateTo({ url: '/pages/account/index' }),
+    goDetail: (id) => openDetail({ id }),
+  })
 }
 
 function loadMore() {
@@ -291,7 +454,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((q) => {
@@ -299,6 +462,7 @@ onLoad((q) => {
   if (q?.keyword != null && !query.value) query.value = String(q.keyword)
   if (q?.category_id != null) categoryId.value = String(q.category_id)
   if (q?.category != null && !categoryId.value) categoryId.value = String(q.category)
+  loadFilterCategories()
   reload()
 })
 </script>

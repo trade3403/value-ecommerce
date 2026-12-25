@@ -77,6 +77,9 @@ function fixture(action){execFileSync('php',['services/backend/tests/seed_provid
 const loginButton=p=>p.getByRole('button',{name:'登录',exact:true});
 async function login(p,user,expected){
  await p.goto('http://127.0.0.1:18764');
+ const logoutBtn=p.getByRole('button',{name:'退出登录',exact:true});
+ await Promise.race([loginButton(p).waitFor({timeout:15000}),logoutBtn.waitFor({timeout:15000})]);
+ if(await logoutBtn.isVisible()){await logoutBtn.click();await loginButton(p).waitFor();}
  await p.getByLabel('账号',{exact:true}).fill(user);
  await p.getByLabel('密码',{exact:true}).fill(password);
  const response=p.waitForResponse(r=>r.url().endsWith('/api/v1/auth/login')&&r.request().method()==='POST');
@@ -262,7 +265,8 @@ try{
  checks++;
  assert.equal(await a.getByTestId('nav-orders').count(),0);
  assert.equal(await a.getByTestId('nav-finance').count(),0);
- assert.equal(await a.evaluate(()=>localStorage.length+sessionStorage.length),0);checks++;
+ assert.match(await a.evaluate(()=>sessionStorage.getItem('ve-provider-session-token')||localStorage.getItem('ve-provider-session-token')||''),/^[a-f0-9]{64}$/);
+ assert.equal(/[?&#](access_token|token)=/.test(a.url()),false);checks++;
  await a.getByRole('button',{name:'刷新',exact:true}).click();
  await cell(a,'Provider Team A Child').waitFor();checks++;
  // Independent active session for a real detail revocation alongside existing list revocation.
@@ -284,7 +288,7 @@ try{
  const logout=a.waitForResponse(r=>r.url().endsWith('/api/v1/auth/logout'));
  await a.getByRole('button',{name:'退出登录',exact:true}).click();
  assert.equal((await logout).status(),200);await loginButton(a).waitFor();checks++;
- await login(a,'provider-a',200);await a.reload();await loginButton(a).waitFor();checks++;
+ await login(a,'provider-a',200);await a.reload();await a.getByRole('button',{name:'退出登录',exact:true}).waitFor();checks++;
  await a.close();await b.close();
  await touchListRegression();
  console.log('Provider Chromium login/scope/revocation/logout checks passed: '+checks);

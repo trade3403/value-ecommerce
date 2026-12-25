@@ -26,7 +26,7 @@
 
         <view class="tasks-banner">
           <text class="tasks-banner-title">每日任务</text>
-          <text class="tasks-banner-sub">完成任务获得贡献值</text>
+          <text class="tasks-banner-sub">完成任务获得消费值</text>
           <image
             class="tasks-hero-art"
             :src="assetUrl('static/tasks/task-illustration-reference.png')"
@@ -76,6 +76,14 @@
         title="正在加载任务…"
       />
       <AppListState
+        v-else-if="needLogin"
+        kind="unauthorized"
+        title="请先登录"
+        description="登录后可查看任务。"
+        action-label="立即登录"
+        @action="goLogin"
+      />
+      <AppListState
         v-else-if="error"
         kind="error"
         :title="error"
@@ -118,6 +126,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -126,11 +136,15 @@ import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import { assetUrl } from '../utils/assets.js'
 import { consumerApi } from '../api/consumer.js'
+import { taskDisplayTitle, taskKindLabel } from '../utils/display-labels.js'
+import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../utils/consumer-login.js'
 
 const tab = ref('pending')
 const openTasks = ref([])
 const loading = ref(false)
 const error = ref('')
+const needLogin = ref(false)
+let loginRedirected = false
 
 function iconForKind(kind) {
   const key = String(kind || '').toLowerCase()
@@ -140,7 +154,24 @@ function iconForKind(kind) {
   return 'task-check'
 }
 
+function goLogin() {
+  goConsumerLogin()
+}
+
 async function reload() {
+  if (needsConsumerLogin()) {
+    needLogin.value = true
+    openTasks.value = []
+    error.value = ''
+    loading.value = false
+    if (!loginRedirected) {
+      loginRedirected = true
+      goConsumerLogin()
+    }
+    return
+  }
+  needLogin.value = false
+  loginRedirected = false
   if (tab.value === 'done') {
     openTasks.value = []
     error.value = ''
@@ -154,12 +185,21 @@ async function reload() {
     openTasks.value = items.map((row) => ({
       key: String(row.id),
       taskId: String(row.id),
-      title: row.title || '任务',
-      desc: row.kind ? `类型：${row.kind}` : '已发布任务',
+      title: taskDisplayTitle(row.title, row.kind),
+      desc: row.kind ? `类型：${taskKindLabel(row.kind)}` : '已发布任务',
       icon: iconForKind(row.kind),
     }))
   } catch (err) {
     openTasks.value = []
+    if (isConsumerUnauthenticated(err)) {
+      needLogin.value = true
+      error.value = ''
+      if (!loginRedirected) {
+        loginRedirected = true
+        goConsumerLogin()
+      }
+      return
+    }
     const status = Number(err?.status || 0)
     const code = err?.code || err?.data?.code || ''
     error.value = status === 503 || code === 'CAPABILITY_DISABLED'
@@ -177,7 +217,7 @@ function switchTab(next) {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function goMessages() {

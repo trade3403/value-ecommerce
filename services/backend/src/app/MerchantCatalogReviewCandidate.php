@@ -20,6 +20,28 @@ final class MerchantCatalogReviewCandidate
     {
         return ['candidate_id'=>$r['candidate_id'],'draft_id'=>$r['draft_id'],'revision'=>$r['revision'],'state'=>'review_candidate','replayed'=>$replay,'publication_allowed'=>false];
     }
+    private static function progress(PDO $db,array $row): array
+    {
+        $merchant=$row['merchant_id'];$candidate=$row['candidate_id'];
+        $decision=self::q($db,"SELECT action_code FROM platform_audit_event_records WHERE event_key=? AND BINARY resource_kind='merchant_catalog_review_decision' AND BINARY resource_reference=? AND BINARY outcome_code='recorded'",[hash('sha256','merchant-review-decision-v1:'.$merchant.':'.$candidate),$candidate])->fetchColumn();
+        $transfer=self::q($db,"SELECT resource_reference FROM platform_audit_event_records WHERE event_key=? AND BINARY resource_kind='merchant_catalog_draft_transfer' AND BINARY action_code='transfer_candidate' AND BINARY outcome_code='recorded'",[hash('sha256','merchant-transfer-v1:'.$merchant.':'.$candidate)])->fetchColumn();
+        $product=null;$status=null;$review=null;
+        if (is_string($transfer)&&preg_match('/\A([1-9][0-9]{0,19}):[1-9][0-9]{0,19}\z/D',$transfer,$m)===1) {
+            $product=self::q($db,'SELECT CAST(product_id AS CHAR) FROM catalog_product_creation_links WHERE merchant_id=? AND draft_id=?',[$merchant,$m[1]])->fetchColumn();
+            if (is_string($product)) {
+                $live=self::q($db,'SELECT CAST(status AS CHAR) AS status,review_status FROM products WHERE merchant_id=? AND id=?',[$merchant,$product])->fetch();
+                if ($live) {$status=(int)$live['status'];$review=$live['review_status'];}
+            } else {
+                $product=null;
+            }
+        }
+        $stage='pending';
+        if ($decision==='reject_candidate') $stage='rejected';
+        elseif ($product!==null&&$status===1) $stage='published';
+        elseif ($product!==null) $stage='created';
+        elseif ($decision==='accept_candidate') $stage='accepted';
+        return ['decision'=>is_string($decision)?$decision:null,'product_id'=>is_string($product)?$product:null,'product_status'=>$status,'product_review_status'=>$review,'stage'=>$stage];
+    }
     public static function submit(PDO $db,string $merchant,string $actor,string $raw): array
     {
         if (!$db->inTransaction()) throw new \LogicException('Transaction required');
@@ -53,7 +75,7 @@ final class MerchantCatalogReviewCandidate
         $where=$merchant===null?' WHERE 1=1':' WHERE c.merchant_id=?';
         $args=$merchant===null?[]:[$merchant];
         $join=' FROM merchant_catalog_review_candidates c JOIN merchant_catalog_draft_revisions r ON r.merchant_id=c.merchant_id AND r.draft_id=c.draft_id AND r.revision=c.revision JOIN merchant_catalog_drafts d ON d.merchant_id=c.merchant_id AND d.id=c.draft_id JOIN merchants m ON m.id=c.merchant_id AND m.status=1';
-        $select="SELECT CAST(c.id AS CHAR) AS candidate_id,CAST(c.draft_id AS CHAR) AS draft_id,CAST(c.revision AS CHAR) AS revision,CAST(d.revision AS CHAR) AS current_revision,m.public_id AS merchant_public_id,JSON_UNQUOTE(JSON_EXTRACT(r.payload,'$.name')) AS name,c.created_at";
+        $select="SELECT CAST(c.id AS CHAR) AS candidate_id,CAST(c.merchant_id AS CHAR) AS merchant_id,CAST(c.draft_id AS CHAR) AS draft_id,CAST(c.revision AS CHAR) AS revision,CAST(d.revision AS CHAR) AS current_revision,m.public_id AS merchant_public_id,JSON_UNQUOTE(JSON_EXTRACT(r.payload,'$.name')) AS name,c.created_at";
         if ($detail) {
             $args[]=self::id($query['candidate_id']??null);
             $row=self::q($db,$select.',r.payload,c.payload_sha256'.$join.$where.' AND c.id=?',$args)->fetch();
@@ -61,14 +83,14 @@ final class MerchantCatalogReviewCandidate
             if (!hash_equals($row['payload_sha256'],hash('sha256',$row['payload']))) throw new \RuntimeException('Review payload integrity');
             $row['payload']=json_decode($row['payload'],true,16,JSON_THROW_ON_ERROR);
             unset($row['payload_sha256']);
-            return $row+['state'=>'review_candidate','is_current'=>$row['revision']===$row['current_revision'],'publication_allowed'=>false];
+            return $row+self::progress($db,$row)+['state'=>'review_candidate','is_current'=>$row['revision']===$row['current_revision'],'publication_allowed'=>false];
         }
         $page=self::id($query['page']??'1');$size=self::id($query['page_size']??'20');
         if (strlen($page)>5||(int)$page>10000||strlen($size)>3||(int)$size>100) throw new InvalidArgumentException('INVALID_REQUEST');
         $total=(int)self::q($db,'SELECT COUNT(*)'.$join.$where,$args)->fetchColumn();
         $limit=(int)$size;$offset=((int)$page-1)*$limit;
         $items=self::q($db,$select.$join.$where." ORDER BY c.id DESC LIMIT $limit OFFSET $offset",$args)->fetchAll();
-        foreach ($items as &$row) $row+=['state'=>'review_candidate','is_current'=>$row['revision']===$row['current_revision'],'publication_allowed'=>false];
+        foreach ($items as &$row) $row+=self::progress($db,$row)+['state'=>'review_candidate','is_current'=>$row['revision']===$row['current_revision'],'publication_allowed'=>false];
         unset($row);
         return ['items'=>$items,'total'=>$total,'page'=>(int)$page,'page_size'=>$limit];
     }

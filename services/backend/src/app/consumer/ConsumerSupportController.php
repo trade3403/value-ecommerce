@@ -123,7 +123,7 @@ final class ConsumerSupportController
         $buyerId = (string) $ctx['session']['user_id'];
         $db = $ctx['db'];
         try {
-            $lookup = $db->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED)');
+            $lookup = $db->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL');
             $lookup->execute([$orderPublic, $buyerId]);
             $merchant = $lookup->fetchColumn();
             if ($merchant === false) {
@@ -180,7 +180,7 @@ final class ConsumerSupportController
         }
         $buyerId = (string) $ctx['session']['user_id'];
         try {
-            $q = $ctx['db']->prepare('SELECT CAST(id AS CHAR) AS ticket_id,public_id,CAST(merchant_id AS CHAR) AS merchant_id,category_code,subject,state,created_at,updated_at FROM support_tickets WHERE buyer_id=CAST(? AS UNSIGNED) AND public_id=?');
+            $q = $ctx['db']->prepare('SELECT CAST(t.id AS CHAR) AS ticket_id,t.public_id,CAST(t.merchant_id AS CHAR) AS merchant_id,t.category_code,t.subject,t.state,t.created_at,t.updated_at FROM support_tickets t JOIN orders o ON o.merchant_id=t.merchant_id AND o.id=t.order_id WHERE t.buyer_id=CAST(? AS UNSIGNED) AND t.public_id=? AND o.archived_at IS NULL');
             $q->execute([$buyerId, $publicId]);
             $row = $q->fetch(\PDO::FETCH_ASSOC);
             if ($row === false) {
@@ -212,7 +212,7 @@ final class ConsumerSupportController
         $buyerId = (string) $ctx['session']['user_id'];
         $db = $ctx['db'];
         try {
-            $ticket = $db->prepare('SELECT CAST(id AS CHAR) AS id,CAST(merchant_id AS CHAR) AS merchant_id FROM support_tickets WHERE buyer_id=CAST(? AS UNSIGNED) AND public_id=?');
+            $ticket = $db->prepare('SELECT CAST(t.id AS CHAR) AS id,CAST(t.merchant_id AS CHAR) AS merchant_id FROM support_tickets t JOIN orders o ON o.merchant_id=t.merchant_id AND o.id=t.order_id WHERE t.buyer_id=CAST(? AS UNSIGNED) AND t.public_id=? AND o.archived_at IS NULL');
             $ticket->execute([$buyerId, $publicId]);
             $trow = $ticket->fetch(\PDO::FETCH_ASSOC);
             if ($trow === false) {
@@ -221,6 +221,110 @@ final class ConsumerSupportController
             $list = $db->prepare('SELECT CAST(id AS CHAR) AS id,message_kind,body_text,created_at FROM support_ticket_posts WHERE merchant_id=CAST(? AS UNSIGNED) AND ticket_id=CAST(? AS UNSIGNED) ORDER BY id ASC');
             $list->execute([$trow['merchant_id'], $trow['id']]);
             return self::reply(['data' => ['items' => $list->fetchAll(\PDO::FETCH_ASSOC)]]);
+        } catch (\Throwable) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function listInquiries(Request $request): Response
+    {
+        if (!self::gateEnabled()) {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $params = $request->get(false);
+        $page = self::positive($params['page'] ?? '1', 1000000);
+        $size = self::positive($params['page_size'] ?? '20', 100);
+        if ($page === null || $size === null) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        try {
+            require_once dirname(__DIR__).'/SupportInquiryService.php';
+            return self::reply(['data' => \app\SupportInquiryService::listForBuyer($ctx['db'], (int)$ctx['session']['user_id'], $page, $size)]);
+        } catch (DomainException $e) {
+            return self::mapDomain($e);
+        } catch (\Throwable) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function createInquiry(Request $request): Response
+    {
+        if (!self::gateEnabled()) {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $body = json_decode((string)$request->getContent(), true);
+        if (!is_array($body)) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        try {
+            require_once dirname(__DIR__).'/SupportInquiryService.php';
+            return self::reply(['data' => \app\SupportInquiryService::create($ctx['db'], (int)$ctx['session']['user_id'], $body)]);
+        } catch (\InvalidArgumentException) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (DomainException $e) {
+            return self::mapDomain($e);
+        } catch (\Throwable) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function inquiryDetail(Request $request): Response
+    {
+        if (!self::gateEnabled()) {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $publicId = $request->route('id');
+        if (!is_string($publicId) || !preg_match('/^[a-f0-9]{32}$/Di', $publicId)) {
+            return self::error('NOT_FOUND', 404);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        try {
+            require_once dirname(__DIR__).'/SupportInquiryService.php';
+            return self::reply(['data' => \app\SupportInquiryService::detail($ctx['db'], (int)$ctx['session']['user_id'], strtolower($publicId))]);
+        } catch (\InvalidArgumentException) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (DomainException $e) {
+            return self::mapDomain($e);
+        } catch (\Throwable) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function inquiryPost(Request $request): Response
+    {
+        if (!self::gateEnabled()) {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $publicId = $request->route('id');
+        if (!is_string($publicId) || !preg_match('/^[a-f0-9]{32}$/Di', $publicId)) {
+            return self::error('NOT_FOUND', 404);
+        }
+        $body = json_decode((string)$request->getContent(), true);
+        if (!is_array($body)) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        try {
+            require_once dirname(__DIR__).'/SupportInquiryService.php';
+            return self::reply(['data' => \app\SupportInquiryService::addBuyerPost($ctx['db'], (int)$ctx['session']['user_id'], strtolower($publicId), $body)]);
+        } catch (\InvalidArgumentException) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (DomainException $e) {
+            return self::mapDomain($e);
         } catch (\Throwable) {
             return self::error('SERVICE_UNAVAILABLE', 503);
         }

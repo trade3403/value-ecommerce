@@ -24,3 +24,79 @@
  .provider-shell .sidebar .ant-menu-item{height:48px;line-height:48px}
  .provider-list-pagination .ant-btn{min-width:80px}
 }
+
+/* VE_PROVIDER_DIALOG_V6 */
+
+.provider-detail-modal .ant-modal,
+.provider-confirm-modal .ant-modal {
+  max-width: calc(100vw - 32px);
+}
+
+.provider-detail-modal .ant-modal-content,
+.provider-confirm-modal .ant-modal-content {
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.provider-detail-modal .ant-modal-header,
+.provider-confirm-modal .ant-modal-header {
+  margin: 0;
+  padding: 20px 24px;
+  border-bottom: 1px solid #edf0f4;
+}
+
+.provider-detail-modal .ant-modal-title,
+.provider-confirm-modal .ant-modal-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.provider-detail-modal .ant-modal-body {
+  padding: 24px;
+  max-height: 65vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.provider-confirm-modal .ant-modal-body {
+  padding: 20px 24px;
+  font-size: 14px;
+  color: #475569;
+}
+
+.provider-detail-modal .ant-modal-footer,
+.provider-confirm-modal .ant-modal-footer {
+  margin: 0;
+  padding: 14px 24px;
+  border-top: 1px solid #edf0f4;
+}
+
+.provider-detail-modal .ant-modal-footer .ant-btn,
+.provider-confirm-modal .ant-modal-footer .ant-btn {
+  min-width: 88px;
+  height: 36px;
+  border-radius: 6px;
+}
+
+.provider-detail-modal .ant-modal-body h3 {
+  margin: 24px 0 16px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.provider-detail-modal .ant-descriptions {
+  margin-top: 20px;
+  padding: 18px;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+
+@media (max-width: 600px) {
+  .provider-detail-modal .ant-modal-body {
+    padding: 16px;
+    max-height: 60vh;
+  }
+}
+

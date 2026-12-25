@@ -2,7 +2,7 @@
   <AppPageLayout class="vh-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="代金券使用记录"
+        title="消费券使用记录"
         manual-back
         :back-icon="assetUrl('static/voucher-history/back.svg')"
         @back="back"

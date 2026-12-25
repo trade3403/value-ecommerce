@@ -8,6 +8,7 @@ php -l services/backend/src/route/app.php
 : "${DB_CONTAINER:?}" "${VALUE_DB_PORT:?}"
 for f in services/backend/database/migrations/*.sql; do docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < "$f"; done
 if [[ "${VALUE_CI_USE_V2:-0}" == 1 ]]; then bash services/backend/tests/apply_v2_candidates.sh; fi
+docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < services/backend/database/upgrade-candidates/047_product_category_optional.sql
 export VALUE_DB_HOST=127.0.0.1 VALUE_DB_NAME=value_ecommerce_ci VALUE_DB_USER=ci_app
 export VALUE_DB_PASSWORD="$(openssl rand -hex 24)" VALUE_CI_PASSWORD="$(openssl rand -hex 24)"
 docker exec -i "$DB_CONTAINER" mysql -uroot -e "CREATE USER 'ci_app'@'%' IDENTIFIED BY '$VALUE_DB_PASSWORD'; GRANT SELECT,INSERT,UPDATE ON value_ecommerce_ci.* TO 'ci_app'@'%';"
@@ -149,6 +150,8 @@ if [[ "${VALUE_CI_USE_V2:-0}" == 1 ]]; then
   test "$(docker inspect -f '{{.Config.Image}}' "$DB_CONTAINER")" = mysql:5.7.44
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < ../database/upgrade-candidates/020_catalog_product_drafts.sql
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < ../database/upgrade-candidates/021_catalog_image_assets.sql
+  docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci < ../database/upgrade-candidates/platform_catalog_brands_v1.sql
+  docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci -e "INSERT INTO platform_catalog_brands(id,brand_code,brand_name,status) VALUES(801,'ci-platform-brand-a','Brand A','active'),(802,'ci-platform-brand-b','Brand B','disabled')"
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci -e "INSERT INTO catalog_brands(id,merchant_id,brand_code,brand_name) VALUES(801,101,'ci-brand-a','Brand A'),(802,102,'ci-brand-b','Brand B')"
   docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci <<'SQL'
 UPDATE products SET spu_code='CI-LIVE-SPU',barcode='00012345',manufacturer_name='Synthetic manufacturer',origin_country_code='CN',search_keywords='Synthetic keywords',warranty_summary='Synthetic warranty' WHERE merchant_id=101 AND id=101;
@@ -305,9 +308,9 @@ INSERT INTO products(merchant_id,category_id,name,spu_code,status,review_status,
 SET @a=(SELECT id FROM products WHERE merchant_id=101 AND spu_code='CI-EXPANDED-A');
 SET @b=(SELECT id FROM products WHERE merchant_id=101 AND spu_code='CI-EXPANDED-B');
 SET @c=(SELECT id FROM products WHERE merchant_id=102 AND spu_code='CI-EXPANDED-C');
-INSERT INTO catalog_brands(merchant_id,brand_code,brand_name) VALUES(101,'CI-EXPANDED-BRAND','CI Expanded Brand');
+INSERT INTO platform_catalog_brands(brand_code,brand_name,status) VALUES('CI-EXPANDED-BRAND','CI Expanded Brand','active');
 SET @brand=LAST_INSERT_ID();
-INSERT INTO product_catalog_links(merchant_id,product_id,platform_category_id,brand_id) VALUES(101,@a,703,@brand);
+INSERT INTO product_catalog_links(merchant_id,product_id,platform_category_id,platform_brand_id) VALUES(101,@a,703,@brand);
 INSERT INTO product_skus(merchant_id,product_id,sku_code,price,cost_price) VALUES
 (101,@a,'CI-EXPANDED-SKU-1',0.01,0.00),(101,@a,'CI-EXPANDED-SKU-2',999999999999.99,123.45),
 (102,@c,'CI-EXPANDED-SKU-3',1.20,NULL);

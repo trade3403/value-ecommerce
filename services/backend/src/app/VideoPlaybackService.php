@@ -143,7 +143,7 @@ final class VideoPlaybackService
         self::id($videoId);
         $version = self::q(
             $db,
-            "SELECT CAST(c.id AS CHAR) AS video_id,CAST(c.merchant_id AS CHAR) AS merchant_id,CAST(v.id AS CHAR) AS version_id,v.title
+            "SELECT CAST(c.id AS CHAR) AS video_id,CAST(c.merchant_id AS CHAR) AS merchant_id,CAST(v.id AS CHAR) AS version_id,v.title,v.content_hash
              FROM video_content c
              JOIN merchants m ON m.id=c.merchant_id
              JOIN video_versions v ON v.merchant_id=c.merchant_id AND v.video_id=c.id
@@ -165,10 +165,18 @@ final class VideoPlaybackService
         $asset = self::q(
             $db,
             'SELECT CAST(id AS CHAR) AS id,object_key,content_sha256,mime_type,duration_ms
-             FROM video_playback_assets WHERE merchant_id=? AND version_id=?',
-            [$version['merchant_id'], $version['version_id']]
+             FROM video_playback_assets WHERE merchant_id=? AND version_id=? AND video_id=?',
+            [$version['merchant_id'],
+              $version['version_id'],
+              $version['video_id']]
         )->fetch(PDO::FETCH_ASSOC);
-        if (!$asset) {
+        if (!$asset
+            || !is_string($version['content_hash'])
+            || !is_string($asset['content_sha256'])
+            || !hash_equals(
+                $version['content_hash'],
+                $asset['content_sha256']
+            )) {
             throw new DomainException('PLAYBACK_UNAVAILABLE');
         }
         return [

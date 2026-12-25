@@ -69,6 +69,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -178,10 +180,10 @@ function goNext() { if (canGoNext()) fetchPage(page.value + 1) }
 function openDetail(item) {
   const path = item?.detail?.path
   if (!path) {
-    uni.showToast({ title: '礼包详情尚未接通', icon: 'none' })
+    showConsumerToast({ title: '礼包详情尚未接通', icon: 'none' })
     return
   }
-  uni.navigateTo({ url: path, fail: () => uni.showToast({ title: '跳转失败', icon: 'none' }) })
+  uni.navigateTo({ url: path, fail: () => showConsumerToast({ title: '跳转失败', icon: 'none' }) })
 }
 
 function goBack() {

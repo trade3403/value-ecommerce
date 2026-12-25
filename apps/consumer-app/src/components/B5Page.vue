@@ -70,6 +70,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { onLoad } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import AppTabBar from './AppTabBar.vue'
@@ -113,7 +115,7 @@ function search() {
 }
 
 function notConnected(message) {
-  uni.showToast({ title: message, icon: 'none' })
+  showConsumerToast({ title: message, icon: 'none' })
 }
 </script>
 

@@ -81,7 +81,7 @@ final class ConsumerStoreFavoritesController
             'accessible' => true,
             'visit' => [
                 'available' => true,
-                'path' => '/pages/store-home/index?store_id=' . rawurlencode($storeId),
+                'path' => '/pages/store/index?id=' . rawurlencode($storeId),
             ],
         ];
     }

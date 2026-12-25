@@ -1,5 +1,5 @@
 /**
- * UI 预览贡献值总览/明细。余额/流水/时间/核验状态由接口下发；
+ * UI 预览消费值总览/明细。余额/流水/时间/核验状态由接口下发；
  * 不计算兑换比例或收益公式。preview=true 仅为界面验收。
  */
 
@@ -110,7 +110,7 @@ function buildSeedAccount() {
   return {
     balance: 12560,
     display_balance: '12,560',
-    balance_label: '我的贡献值',
+    balance_label: '我的消费值',
     balance_note: '数据仅为演示，不承诺收益',
     unit: 'point',
     policy_confirmed: false,
@@ -118,23 +118,23 @@ function buildSeedAccount() {
     shortcuts: [
       { id: 'ledger', label: '明细记录', icon: 'ledger', path: '/pages/ledger/index' },
       { id: 'rules', label: '规则说明', icon: 'rules', path: '/pages/rules/index' },
-      { id: 'coupons', label: '代金券', icon: 'voucher', path: '/pages/coupons/index' },
+      { id: 'coupons', label: '消费券', icon: 'voucher', path: '/pages/coupons/index' },
       { id: 'help', label: '常见问题', icon: 'help', path: '/pages/support/index' },
     ],
     benefit: {
       available: true,
       title: '贡献价值 · 享更多权益',
-      subtitle: '参与平台活动，获取更多贡献值',
+      subtitle: '参与平台活动，获取更多消费值',
       path: '/pages/gifts/index',
-      blocked: true,
-      blocked_reason: '权益活动入口待正式规则确认，未开放领取。',
+      blocked: false,
+      blocked_reason: null,
       preview: true,
     },
     footer_note: '以上数据为界面示例，具体以平台实际记录为准。',
     ledger_footer_note: '以上为示例记录，具体以平台实际数据为准。',
     source: 'ui_fixture',
     preview: true,
-    note: '贡献值规则未确认；余额与流水为 UI 预览样例，不构成收益或兑换承诺。',
+    note: '演示样例；正式余额以服务端账户为准。支付与下单抵现仍未开放。',
   }
 }
 
@@ -164,7 +164,7 @@ export function buildContributionAccount() {
   return {
     balance: account.balance,
     display_balance: account.display_balance || formatInteger(account.balance),
-    balance_label: account.balance_label || '我的贡献值',
+    balance_label: account.balance_label || '我的消费值',
     balance_note: account.balance_note || '',
     unit: account.unit || 'point',
     policy_confirmed: Boolean(account.policy_confirmed),
@@ -205,7 +205,7 @@ export function buildContributionEntries({
     footer_note: account.ledger_footer_note || account.footer_note || '',
     source: 'ui_fixture',
     preview: true,
-    note: '贡献值明细为 UI 预览样例；类别/金额/核验状态以服务端为准，不构成收益承诺。',
+    note: '消费值明细为 UI 预览样例；类别/金额/核验状态以服务端为准，不构成收益承诺。',
   }
 }
 
@@ -230,7 +230,7 @@ export function buildContributionRules() {
   return {
     policy_confirmed: false,
     hero: {
-      title: '关于贡献值',
+      title: '关于消费值',
       subtitle: '了解获取、核验与查询等相关说明',
       illustration: 'clipboard',
     },
@@ -238,7 +238,7 @@ export function buildContributionRules() {
       {
         id: 'source',
         icon: 'layers',
-        title: '贡献值来源',
+        title: '消费值来源',
         description: '通过购物消费、完成任务、观看视频、参与平台活动等获得。',
         // 无已确认详情路由，不返回 path，前端不展示箭头
       },
@@ -246,13 +246,13 @@ export function buildContributionRules() {
         id: 'verify',
         icon: 'shield',
         title: '核验与生效',
-        description: '贡献值会根据平台规则进行核验，核验通过后计入账户。',
+        description: '消费值会根据平台规则进行核验，核验通过后计入账户。',
       },
       {
         id: 'records',
         icon: 'record',
         title: '记录查询',
-        description: '可在“贡献值明细”中查看获得、使用、调整等记录。',
+        description: '可在“消费值明细”中查看获得、使用、调整等记录。',
         path: '/pages/ledger/index',
       },
     ],
@@ -262,12 +262,12 @@ export function buildContributionRules() {
       title: '温馨提示',
       bullets: [
         '本页为功能说明，不展示具体计算或兑换公式。',
-        '贡献值的获取、使用及相关规则，以平台正式发布的规则为准。',
+        '消费值的获取、使用及相关规则，以平台正式发布的规则为准。',
         '页面数据仅为演示，不承诺收益。',
       ],
     },
     source: 'ui_fixture',
     preview: true,
-    note: '贡献值正式规则未确认；本页为 UI 预览说明，不含计算/兑换公式，不构成收益承诺。',
+    note: '消费值正式规则未确认；本页为 UI 预览说明，不含计算/兑换公式，不构成收益承诺。',
   }
 }

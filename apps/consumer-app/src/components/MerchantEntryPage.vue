@@ -1,5 +1,5 @@
 <template>
-  <AppPageLayout class="me-page" :show-tab-bar="false">
+  <AppPageLayout class="me-page" :show-tab-bar="false" adapt-keyboard>
     <template #nav>
     <view class="me-chrome">
       <AppNavBar
@@ -30,33 +30,35 @@
               :src="assetUrl('static/merchant-entry/store.svg')"
               mode="aspectFit"
             />
-            <text class="me-heading-text">入驻准备（演示）</text>
+            <text class="me-heading-text">提交入驻资料</text>
           </view>
 
-          <view
-            v-for="item in infoRows"
-            :key="item.label"
-            class="me-row"
-            @click="previewRow(item)"
-          >
-            <image class="me-row-icon" :src="assetUrl(item.icon)" mode="aspectFit" />
-            <view class="me-row-copy">
-              <text class="me-row-label">{{ item.label }}</text>
-              <text class="me-row-desc">{{ item.desc }}</text>
-            </view>
-            <image
-              class="me-arrow"
-              :src="assetUrl('static/merchant-entry/chevron.svg')"
-              mode="aspectFit"
-              aria-hidden="true"
-            />
-          </view>
+          <label class="me-field">
+            <text class="me-field-label">店铺名称</text>
+            <input class="me-input" v-model="shopName" maxlength="160" placeholder="请输入店铺名称" aria-label="店铺名称" />
+          </label>
+          <label class="me-field">
+            <text class="me-field-label">登记主体</text>
+            <input class="me-input" v-model="legalName" maxlength="200" placeholder="请输入登记主体名称" aria-label="登记主体" />
+          </label>
+          <label class="me-field">
+            <text class="me-field-label">联系人</text>
+            <input class="me-input" v-model="contactName" maxlength="100" placeholder="请输入联系人" aria-label="联系人" />
+          </label>
+          <label class="me-field">
+            <text class="me-field-label">联系电话</text>
+            <input class="me-input" v-model="contactPhone" maxlength="32" placeholder="请输入联系电话" aria-label="联系电话" />
+          </label>
+          <label class="me-field">
+            <text class="me-field-label">经营地址</text>
+            <input class="me-input" v-model="businessAddress" maxlength="500" placeholder="请输入经营地址" aria-label="经营地址" />
+          </label>
         </view>
 
-        <text class="me-demo-note">以上为界面演示说明，不发起真实入驻申请；正式提交接口开放前保持关闭。</text>
+        <text class="me-demo-note">{{ message }}</text>
 
-        <HomeButton class="me-apply" disabled aria-disabled="true">
-          演示预览 · 申请未开放
+        <HomeButton class="me-apply" :class="{ 'is-ready': canSubmit }" :disabled="!canSubmit || busy" :aria-disabled="!canSubmit || busy ? 'true' : 'false'" @click="submit">
+          {{ busy ? '正在提交…' : '提交入驻申请' }}
         </HomeButton>
 
         <HomeButton class="me-progress" @click="openProgress">
@@ -67,44 +69,75 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import { computed, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
+import { consumerApi } from '../api/consumer.js'
+import { getConsumerToken } from '../api/client.js'
 import { assetUrl } from '../utils/assets.js'
 import { openTabPage } from '../utils/tab.js'
 
-/**
- * B7-01 商家入驻：客户演示展示准备项文案；不发起申请、不授予开店授权。
- */
-const infoRows = [
-  {
-    label: '申请材料说明',
-    desc: '营业执照、法人证件等示例清单',
-    toast: '演示：材料清单样式，不上传真实证照',
-    icon: 'static/merchant-entry/document.svg',
-  },
-  {
-    label: '准入条件说明',
-    desc: '品类、资质与经营范围示例',
-    toast: '演示：准入条件说明，非正式审核标准',
-    icon: 'static/merchant-entry/shield.svg',
-  },
-  {
-    label: '审核流程说明',
-    desc: '提交 → 初审 → 复核 → 结果通知',
-    toast: '演示：流程说明，不代表已提交申请',
-    icon: 'static/merchant-entry/layers.svg',
-  },
-]
+const shopName = ref('')
+const legalName = ref('')
+const contactName = ref('')
+const contactPhone = ref('')
+const businessAddress = ref('')
+const busy = ref(false)
+const message = ref('登录后可提交入驻申请。审核通过后可用原账号登录商家工作台发布商品。')
 
-function previewRow(item) {
-  uni.showToast({ title: item?.toast || '演示预览', icon: 'none' })
+function refreshJoinMessage() {
+  message.value = getConsumerToken()
+    ? '请填写店铺资料后提交入驻申请。审核通过后可用原账号登录商家工作台。'
+    : '登录后可提交入驻申请。审核通过后可用原账号登录商家工作台。'
+}
+
+onShow(() => {
+  refreshJoinMessage()
+})
+
+const canSubmit = computed(() => (
+  shopName.value.trim() && legalName.value.trim() && contactName.value.trim()
+  && contactPhone.value.trim() && businessAddress.value.trim() && !busy.value
+))
+
+async function submit() {
+  if (!canSubmit.value) return
+  if (!getConsumerToken()) {
+    message.value = '请先登录后再提交入驻申请。'
+    uni.navigateTo({ url: '/pages/account/index?mode=login' })
+    return
+  }
+  busy.value = true
+  message.value = '正在提交入驻申请…'
+  try {
+    const result = await consumerApi.merchantOnboarding.apply({
+      shop_name: shopName.value.trim(),
+      legal_name: legalName.value.trim(),
+      merchant_kind: 'enterprise',
+      contact_name: contactName.value.trim(),
+      contact_phone: contactPhone.value.trim(),
+      business_address: businessAddress.value.trim(),
+    })
+    message.value = '申请已提交，等待平台审核。申请编号 ' + (result?.request_id || '')
+    showConsumerToast({ title: '申请已提交', icon: 'success' })
+    openProgress()
+  } catch (error) {
+    message.value = error?.code === 'ALREADY_APPLIED'
+      ? '你已有进行中或已通过的入驻申请，请查看进度。'
+      : (error?.message || '提交失败，请稍后重试。')
+  } finally {
+    busy.value = false
+  }
 }
 
 function openProgress() {
   uni.navigateTo({
     url: '/pages/merchant-progress/index',
-    fail: () => uni.showToast({ title: '入驻进度尚未接通', icon: 'none' }),
+    fail: () => showConsumerToast({ title: '入驻进度尚未接通', icon: 'none' }),
   })
 }
 

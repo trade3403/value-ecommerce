@@ -31,6 +31,41 @@ final class CatalogProductCreation
         unset($x);
         return $v;
     }
+    private static function emptyAttributes(mixed $value): bool
+    {
+        if ($value===null) return true;
+        if (!is_array($value)) return false;
+        foreach (['spu_code','barcode','search_keywords','manufacturer_name','origin_country_code','warranty_summary'] as $field) {
+            if (($value[$field]??null)!==null && ($value[$field]??'')!=='') return false;
+        }
+        return ($value['parameters']??[])===[];
+    }
+    private static function emptySpecifications(mixed $value): bool
+    {
+        if ($value===null) return true;
+        if (!is_array($value)) return false;
+        $options=$value['options']??[];
+        $details=$value['sku_details']??[];
+        if ($options!==[]) return false;
+        if (!is_array($details)) return false;
+        foreach ($details as $row) {
+            if (!is_array($row)) return false;
+            foreach (['barcode','weight_grams','length_mm','width_mm','height_mm'] as $field) {
+                if (($row[$field]??null)!==null && ($row[$field]??'')!=='') return false;
+            }
+            if (($row['selections']??[])!==[]) return false;
+        }
+        return true;
+    }
+    private static function emptyMedia(mixed $value): bool
+    {
+        if ($value===null) return true;
+        if (!is_array($value)) return false;
+        return ($value['cover_key']??null)===null
+            && ($value['gallery']??[])===[]
+            && ($value['detail']??[])===[]
+            && ($value['sku_images']??[])===[];
+    }
     private static function load(PDO $db,string $merchant,string $draft,string $revision): array
     {
         if (!$db->inTransaction()) throw new \LogicException('Transaction required');
@@ -53,8 +88,11 @@ final class CatalogProductCreation
         unset($sku);
         $input['draft_id']=$draft;$input['expected_version']=$revision;$input['idempotency_key']='creation-validation-only';
         $data=CatalogDraftInput::parse(json_encode($input,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
-        $category=self::q($db,'SELECT * FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$data['category_id']])->fetch();
-        if (!$category) self::fail('NOT_FOUND');
+        $category=null;
+        if ($data['category_id']!==null) {
+            $category=self::q($db,'SELECT * FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$data['category_id']])->fetch();
+            if (!$category) self::fail('NOT_FOUND');
+        }
         $chain=[];$leaf=$data['platform_category_id'];$id=$leaf;
         for ($i=0;$id!==null&&$i<3;$i++) {
             $row=self::q($db,'SELECT * FROM platform_catalog_categories WHERE id=? FOR UPDATE',[$id])->fetch();
@@ -64,7 +102,7 @@ final class CatalogProductCreation
         if ($id!==null||count($chain)!==3||self::q($db,'SELECT id FROM platform_catalog_categories WHERE parent_id=? LIMIT 1 FOR UPDATE',[$leaf])->fetchColumn()!==false) self::fail('INVALID_CATEGORY');
         $brand=null;
         if ($data['brand_id']!==null) {
-            $brand=self::q($db,'SELECT * FROM catalog_brands WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$data['brand_id']])->fetch();
+            $brand=self::q($db,"SELECT * FROM platform_catalog_brands WHERE id=? AND status='active' FOR UPDATE",[$data['brand_id']])->fetch();
             if (!$brand) self::fail('NOT_FOUND');
         }
         if (isset($data['attributes']['spu_code'])&&self::q($db,'SELECT id FROM products WHERE merchant_id=? AND spu_code=? FOR UPDATE',[$merchant,$data['attributes']['spu_code']])->fetchColumn()!==false) self::fail('SPU_CODE_CONFLICT');
@@ -124,9 +162,9 @@ final class CatalogProductCreation
             $loaded=self::load($db,$merchant,$draft,$revision);
             if (!hash_equals($loaded['fingerprint'],$fingerprint)) self::fail('PUBLICATION_SCOPE_CONFLICT');
             $d=$loaded['data'];$a=$d['attributes']??[];$media=$d['media']??['cover_key'=>null,'gallery'=>[],'detail'=>[],'sku_images'=>[]];
-            self::q($db,'INSERT INTO products(merchant_id,category_id,name,subtitle,summary,unit_name,spu_code,barcode,search_keywords,manufacturer_name,origin_country_code,warranty_summary,cover_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',[$merchant,$d['category_id'],$d['name'],$d['subtitle'],$d['summary'],$d['unit_name'],$a['spu_code']??null,$a['barcode']??null,$a['search_keywords']??null,$a['manufacturer_name']??null,$a['origin_country_code']??null,$a['warranty_summary']??null,$media['cover_key']]);
+            self::q($db,'INSERT INTO products(merchant_id,category_id,name,subtitle,summary,description,unit_name,spu_code,barcode,search_keywords,manufacturer_name,origin_country_code,warranty_summary,cover_key,shipping_mode,free_shipping) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$merchant,$d['category_id'],$d['name'],$d['subtitle'],$d['summary'],$d['detail_html']??null,$d['unit_name'],$a['spu_code']??null,$a['barcode']??null,$a['search_keywords']??null,$a['manufacturer_name']??null,$a['origin_country_code']??null,$a['warranty_summary']??null,$media['cover_key'],$d['shipping_mode']??null,$d['free_shipping']??null]);
             $product=$db->lastInsertId();
-            self::q($db,'INSERT INTO product_catalog_links(merchant_id,product_id,brand_id,platform_category_id) VALUES (?,?,?,?)',[$merchant,$product,$d['brand_id'],$d['platform_category_id']]);
+            self::q($db,'INSERT INTO product_catalog_links(merchant_id,product_id,platform_brand_id,platform_category_id) VALUES (?,?,?,?)',[$merchant,$product,$d['brand_id'],$d['platform_category_id']]);
             foreach ($a['parameters']??[] as $i=>$p) self::q($db,'INSERT INTO product_parameters(merchant_id,product_id,parameter_name,parameter_value,sort_order) VALUES (?,?,?,?,?)',[$merchant,$product,$p['parameter_name'],$p['parameter_value'],$i+1]);
             $spec=$d['specifications']??['options'=>[],'sku_details'=>[]];
             $optionIds=[];$valueIds=[];
@@ -154,9 +192,17 @@ final class CatalogProductCreation
             if ($read['truncated']) self::fail('PREFILL_INCOMPLETE');
             $actual=$read['payload'];
             foreach (['category_id','platform_category_id','brand_id','name','subtitle','summary','unit_name'] as $field) if ($actual[$field]!==$d[$field]) self::fail('PUBLICATION_READBACK_MISMATCH');
+            foreach (['shipping_mode','free_shipping'] as $field) if (array_key_exists($field,$d) && ($actual[$field]??null)!==$d[$field]) self::fail('PUBLICATION_READBACK_MISMATCH');
+            if (array_key_exists('detail_html',$d) && ($d['detail_html']??null)!==($actual['detail_html']??null) && !(($d['detail_html']??null)==='' && !array_key_exists('detail_html',$actual))) self::fail('PUBLICATION_READBACK_MISMATCH');
             $expectedSkus=$d['skus'];foreach ($expectedSkus as &$s) $s['id']=$ids[$s['sku_code']];unset($s);
             if (self::canonical($expectedSkus)!==self::canonical($actual['skus'])) self::fail('PUBLICATION_READBACK_MISMATCH');
-            foreach (['attributes','specifications','media'] as $section) if (isset($d[$section])&&self::canonical($d[$section])!==self::canonical($actual[$section]??null)) self::fail('PUBLICATION_READBACK_MISMATCH');
+            foreach (['attributes','specifications','media'] as $section) {
+                if (!isset($d[$section])) continue;
+                $actualSection=$actual[$section]??null;
+                // Live prefill omits empty optional sections; drafts may still store the empty shape.
+                if ($actualSection===null && (($section==='attributes'&&self::emptyAttributes($d[$section])) || ($section==='specifications'&&self::emptySpecifications($d[$section])) || ($section==='media'&&self::emptyMedia($d[$section])))) continue;
+                if (self::canonical($d[$section])!==self::canonical($actualSection)) self::fail('PUBLICATION_READBACK_MISMATCH');
+            }
             $status=self::q($db,'SELECT status FROM products WHERE merchant_id=? AND id=?',[$merchant,$product])->fetchColumn();
             if ((string)$status!=='0') self::fail('PUBLICATION_STATUS_UNSUPPORTED');
             $after=self::hash($actual);

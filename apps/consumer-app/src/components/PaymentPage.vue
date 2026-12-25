@@ -93,6 +93,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { onLoad, onHide, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -290,7 +292,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

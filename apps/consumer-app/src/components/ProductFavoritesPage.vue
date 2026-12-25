@@ -105,7 +105,7 @@
               aria-label="取消收藏"
               @click.stop="removeOne(item)"
             >
-              <image class="fav-heart-icon" :src="icon('heart')" mode="aspectFit" />
+              <image class="fav-heart-icon" :src="icon('heart-fill')" mode="aspectFit" />
             </HomeButton>
           </view>
 
@@ -123,7 +123,7 @@
             title="没有更多收藏引用了"
           />
 
-          <text class="fav-note">{{ hasRealConsumerApi() ? '收藏引用与目录展示字段来自正式接口；价格以商品详情实时目录为准。' : '收藏列表可点进演示详情看样式；新增收藏走正式接口，默认关闭时不伪造成功。' }}</text>
+          <text class="fav-note">价格以商品详情为准。</text>
         </template>
       </template>
     </view>
@@ -149,10 +149,27 @@
       </HomeButton>
     </view>
     </template>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -161,7 +178,7 @@ import AppListState from './AppListState.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { buildProductFixtureDetail } from '../api/product-fixtures.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { catalogDisplayPrice } from '../utils/cart-snapshot-map.js'
 import { openTabPage, safeHideTabBar } from '../utils/tab.js'
@@ -195,7 +212,7 @@ const emptyState = computed(() => {
   if (fatalError.value || items.value.length || bootLoading.value) return null
   return {
     title: '暂无收藏商品',
-            description: '喜欢的商品可在详情页收藏；写入开关默认关闭时会提示暂未开放',
+            description: '喜欢的商品可在详情页收藏，之后可在这里查看。',
     action_label: '去商城',
     action_path: '/pages/mall/index',
   }
@@ -216,9 +233,7 @@ function refKey(merchantId, productId) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function normalizeItem(row) {
@@ -283,7 +298,7 @@ function mapApiError(err) {
   if (err?.status === 404 || err?.code === 'HTTP_404' || err?.code === 'NOT_FOUND') {
     return {
       title: '收藏接口尚未开放',
-      description: err?.message || '生产环境可能尚未发布该接口；隔离联调需配置 CONSUMER_API_ORIGIN',
+      description: err?.message || '这项服务暂未开放，请稍后重试',
       retryable: true,
     }
   }
@@ -423,7 +438,7 @@ function confirmRemove(count) {
     ? `确认取消选中的 ${count} 条收藏引用？不会删除商品。`
     : '确认取消该收藏引用？不会删除商品。'
   return new Promise((resolve) => {
-    uni.showModal({
+    showConsumerConfirm({
       title: '取消收藏',
       content,
       confirmText: '取消收藏',
@@ -513,7 +528,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad(() => {

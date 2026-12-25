@@ -3,7 +3,7 @@ import {menus} from './menu.mjs';
 
 // Exact list totals, not payments, financial balances, or daily business metrics.
 export const metricKeys=['shop-2','products-1','orders-1','products-2','contribution-1','vouchers-1','ads-1','video-1'];
-export const metricLabels={'shop-2':'门店记录','products-1':'商品记录','orders-1':'订单记录','products-2':'库存记录','contribution-1':'贡献值账户','vouchers-1':'代金券账户','ads-1':'广告内容草稿','video-1':'视频内容草稿'};
+export const metricLabels={'shop-2':'门店记录','products-1':'商品记录','orders-1':'订单记录','products-2':'库存记录','contribution-1':'消费值账户','vouchers-1':'消费券账户','ads-1':'广告内容草稿','video-1':'视频内容草稿'};
 export function authorizedMetrics(permissions){
  return metricKeys.filter(key=>Array.isArray(permissions)&&permissions.includes(pagePermission(key)));
 }

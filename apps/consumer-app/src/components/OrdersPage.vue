@@ -40,6 +40,7 @@
             v-model="keyword"
             class="orders-search-input"
             type="text"
+            maxlength="100"
             confirm-type="search"
             placeholder="搜索店铺、商品或订单号"
             @confirm="submitSearch"
@@ -65,7 +66,7 @@
         <AppListState
           v-else-if="!orders.length"
           kind="empty"
-          title="当前分类暂无订单"
+          :title="appliedKeyword ? '未找到相关订单' : '当前分类暂无订单'"
         />
         <template v-else>
           <view v-for="order in orders" :key="order.public_id" class="order-card">
@@ -77,7 +78,7 @@
                   mode="aspectFit"
                 />
                 <text class="shop-name">{{ order.store_name || order.merchant_name || '店铺' }}</text>
-                <text class="order-status">{{ order.status_label || order.status }}</text>
+                <text class="order-status">{{ orderStatusText(order) }}</text>
               </view>
 
               <view
@@ -125,10 +126,27 @@
 
         <view v-if="previewNote" class="orders-note">{{ previewNote }}</view>
     </view>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -136,9 +154,10 @@ import AppNavBar from './AppNavBar.vue'
 import AppListState from './AppListState.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { executeOrderAction } from '../utils/order-actions.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { orderStatusLabel } from '../utils/display-labels.js'
 
 const DEFAULT_TABS = [
   { id: 'all', label: '全部' },
@@ -159,6 +178,8 @@ const truncated = ref(false)
 const previewNote = ref('')
 const searchOpen = ref(false)
 const keyword = ref('')
+const appliedKeyword = ref('')
+let searchRequestSeq = 0
 const busyId = ref('')
 const savedScrollTop = ref(0)
 
@@ -178,6 +199,10 @@ onShow(() => {
   reload()
 })
 
+function orderStatusText(order) {
+  return order?.status_label || orderStatusLabel(order?.status) || '状态待确认'
+}
+
 function orderItems(order) {
   return Array.isArray(order?.items) && order.items.length
     ? order.items
@@ -190,8 +215,28 @@ function orderItems(order) {
       }]
 }
 
+function canWriteReview(order) {
+  const status = String(order?.status || '')
+  return status === 'shipped' || status === 'received'
+}
+
 function orderActions(order) {
-  return Array.isArray(order?.actions) ? order.actions : []
+  const actions = Array.isArray(order?.actions) ? [...order.actions] : []
+  const status = String(order?.status || '')
+  if (hasRealConsumerApi() && status === 'shipped' && !actions.some((item) => item?.id === 'confirm_receipt')) {
+    actions.unshift({ id: 'confirm_receipt', label: '确认收货', style: 'primary' })
+  }
+  if (hasRealConsumerApi() && canWriteReview(order) && !actions.some((item) => item?.id === 'write_review')) {
+    actions.push({ id: 'write_review', label: '去评价', style: status === 'shipped' ? 'outline' : 'primary' })
+  }
+  return actions
+}
+
+function reviewItemId(order) {
+  const items = Array.isArray(order?.items) ? order.items : []
+  if (items.length !== 1) return ''
+  const id = items[0]?.id || items[0]?.order_item_id
+  return id == null ? '' : String(id).trim()
 }
 
 function actionClass(action) {
@@ -206,9 +251,7 @@ function shopIconUrl(order) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function formatPrice(value) {
@@ -220,6 +263,11 @@ function formatPrice(value) {
 }
 
 async function fetchPage(nextPage, { append = false } = {}) {
+  const seq = ++searchRequestSeq
+  if (!append) {
+    loadingMore.value = false
+    orders.value = []
+  }
   if (append) loadingMore.value = true
   else loading.value = true
   if (!append) error.value = ''
@@ -229,15 +277,15 @@ async function fetchPage(nextPage, { append = false } = {}) {
       page_size: pageSize,
     }
     if (hasRealConsumerApi()) {
-      // Contract: exact stored status only. UI tab "all" omits status.
-      // pending_* buckets are not mapped; unknown well-formed status returns empty.
       if (activeTab.value && activeTab.value !== 'all') params.status = activeTab.value
+      if (appliedKeyword.value) params.keyword = appliedKeyword.value
     } else {
       params.status = activeTab.value
-      params.keyword = keyword.value.trim()
+      params.keyword = appliedKeyword.value
       params.reset = nextPage === 1 ? 1 : undefined
     }
     const data = await consumerApi.orders.list(params)
+    if (seq !== searchRequestSeq) return
     if (!data || !Array.isArray(data.items)) {
       throw new Error('订单列表响应格式无法识别。')
     }
@@ -250,6 +298,7 @@ async function fetchPage(nextPage, { append = false } = {}) {
     // Real API must not show demo preview banners even if a field is present.
     previewNote.value = (!hasRealConsumerApi() && data.preview) ? (data.note || '') : ''
   } catch (err) {
+    if (seq !== searchRequestSeq) return
     if (!append) {
       orders.value = []
       error.value = err?.status === 404
@@ -259,8 +308,10 @@ async function fetchPage(nextPage, { append = false } = {}) {
       toast(err?.message || '加载更多失败')
     }
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (seq === searchRequestSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -279,19 +330,18 @@ function switchTab(tabId) {
 
 function toggleSearch() {
   searchOpen.value = !searchOpen.value
-  if (!searchOpen.value && keyword.value) {
+  if (!searchOpen.value) {
+    const hadSearch = Boolean(appliedKeyword.value)
     keyword.value = ''
+    appliedKeyword.value = ''
     savedScrollTop.value = 0
-    reload()
+    if (hadSearch) reload()
   }
 }
 
 function submitSearch() {
   savedScrollTop.value = 0
-  if (hasRealConsumerApi() && keyword.value.trim()) {
-    toast('订单关键词搜索尚未纳入正式契约')
-    return
-  }
+  appliedKeyword.value = keyword.value.trim()
   reload()
 }
 
@@ -314,6 +364,17 @@ async function runAction(order, action) {
   if (action.id === 'confirm_receipt') {
     const ok = await confirmReceiptDialog()
     if (!ok) return
+  }
+  if (action.id === 'write_review' && hasRealConsumerApi()) {
+    const itemId = reviewItemId(order)
+    const url = itemId
+      ? `/pages/write-review/index?order_id=${encodeURIComponent(order.public_id)}&order_item_id=${encodeURIComponent(itemId)}`
+      : `/pages/order/index?id=${encodeURIComponent(order.public_id)}`
+    uni.navigateTo({
+      url,
+      fail: () => toast(itemId ? '评价页尚未接通' : '请到订单详情里评价'),
+    })
+    return
   }
   busyId.value = order.public_id
   try {
@@ -345,7 +406,7 @@ async function runAction(order, action) {
 
 function confirmReceiptDialog() {
   return new Promise((resolve) => {
-    uni.showModal({
+    showConsumerConfirm({
       title: '确认收货',
       content: '确认已收到商品？确认后不可撤销。',
       confirmText: '确认收货',
@@ -357,7 +418,7 @@ function confirmReceiptDialog() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

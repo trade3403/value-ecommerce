@@ -248,6 +248,20 @@
       }
     },
     {
+      "path": "pages/login-records/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "登录记录"
+      }
+    },
+    {
+      "path": "pages/security-records/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "安全记录"
+      }
+    },
+    {
       "path": "pages/delete-account/index",
       "style": {
         "navigationStyle": "custom",
@@ -259,6 +273,13 @@
       "style": {
         "navigationStyle": "custom",
         "navigationBarTitleText": "用户协议"
+      }
+    },
+    {
+      "path": "pages/notification-preferences/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "通知偏好"
       }
     },
     {
@@ -356,7 +377,7 @@
       "path": "pages/order-voucher/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "选择代金券"
+        "navigationBarTitleText": "选择消费券"
       }
     },
     {
@@ -475,7 +496,7 @@
       "path": "pages/store-categories/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "店铺分类"
+        "navigationBarTitleText": "商品分类"
       }
     },
     {
@@ -525,14 +546,14 @@
       "path": "pages/contribution/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "我的贡献值"
+        "navigationBarTitleText": "我的消费值"
       }
     },
     {
       "path": "pages/ledger/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "贡献值明细"
+        "navigationBarTitleText": "消费值明细"
       }
     },
     {
@@ -546,21 +567,21 @@
       "path": "pages/coupons/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "我的代金券"
+        "navigationBarTitleText": "我的消费券"
       }
     },
     {
       "path": "pages/coupon/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "代金券详情"
+        "navigationBarTitleText": "消费券详情"
       }
     },
     {
       "path": "pages/usage/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "代金券使用记录"
+        "navigationBarTitleText": "消费券使用记录"
       }
     }
   ],

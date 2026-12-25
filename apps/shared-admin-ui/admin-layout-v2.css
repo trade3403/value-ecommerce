@@ -1,0 +1,1065 @@
+/* AD-UI-01: 后台统一工作区 V2 */
+
+:root {
+  --ve-sidebar: #0e1e33;
+  --ve-sidebar-hover: #203650;
+  --ve-sidebar-active: #0958d9;
+  --ve-workspace: #f2f4f7;
+  --ve-header-height: 56px;
+  --ve-page-padding: 20px;
+  --ve-control-height: 34px;
+}
+
+.shell {
+  min-height: 100vh;
+  font-size: 14px;
+  color: var(--ve-admin-text);
+  background: var(--ve-workspace);
+}
+
+.shell > .ant-layout {
+  min-width: 0;
+  background: var(--ve-workspace);
+}
+
+/* 侧边菜单 */
+
+.shell .sidebar {
+  background: var(--ve-sidebar) !important;
+  scrollbar-width: thin;
+  scrollbar-color: #40536b transparent;
+}
+
+.shell .sidebar .brand {
+  height: 72px;
+  padding: 14px 16px;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255,255,255,.09);
+}
+
+.shell .brand .logo {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: #0958d9;
+}
+
+.shell .brand b {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.shell .brand small {
+  font-size: 12px;
+  color: #b8c7d9;
+}
+
+.shell .sidebar .ant-menu {
+  padding: 10px 6px;
+}
+
+.shell .sidebar .ant-menu-item,
+.shell .sidebar .ant-menu-submenu-title {
+  border-radius: 6px;
+  min-height: 40px;
+  line-height: 40px;
+  margin-block: 3px;
+}
+
+.shell .sidebar .ant-menu-dark .ant-menu-item,
+.shell .sidebar .ant-menu-dark .ant-menu-submenu-title {
+  color: #c7d3e3;
+}
+
+.shell .sidebar .ant-menu-dark .ant-menu-item-selected {
+  background: var(--ve-sidebar-active);
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.shell .sidebar .ant-menu-dark .ant-menu-item:not(.ant-menu-item-selected):hover,
+.shell .sidebar .ant-menu-dark .ant-menu-submenu-title:hover {
+  background: var(--ve-sidebar-hover);
+  color: #ffffff;
+}
+
+.shell .sidebar .ant-menu-sub {
+  background: rgba(0,0,0,.10);
+}
+
+.shell .sidebar.ant-layout-sider-collapsed .brand {
+  justify-content: center;
+  padding-inline: 8px;
+}
+
+/* 顶部导航 */
+
+.shell .topbar {
+  min-height: var(--ve-header-height);
+  height: auto !important;
+  padding: 8px 20px !important;
+  gap: 12px;
+  flex-wrap: wrap;
+  line-height: normal;
+  background: #ffffff !important;
+  border-bottom: 1px solid #e5e9ef;
+  box-shadow: 0 2px 5px rgba(15,35,60,.025);
+}
+
+.shell .topbar .ant-breadcrumb {
+  color: #626b78;
+  font-size: 13px;
+}
+
+.shell .topbar .ant-breadcrumb li:last-child {
+  color: #262b33;
+}
+
+.shell .topbar .ant-space {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* 工作区及页面标题 */
+
+.shell .content {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: var(--ve-page-padding);
+}
+
+.shell .head {
+  gap: 12px;
+  margin-bottom: 16px;
+  align-items: center;
+}
+
+.shell .head h1,
+.shell .catalog-editor .editor-page-head h1 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #202a38;
+}
+
+.shell .head p {
+  color: #626b78;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.shell .workspace-tabs {
+  padding: 0 16px;
+  background: #fff;
+  border-bottom: 1px solid #e5e9ef;
+}
+
+.shell .workspace-tabs button {
+  min-height: 40px;
+  font-size: 13px;
+}
+
+.shell .workspace-tabs .is-active {
+  color: #0958d9;
+  font-weight: 600;
+}
+
+/* 列表及查询区域 */
+
+.shell .catalog-workspace,
+.shell .user-workspace,
+.shell .product-detail-page {
+  min-width: 0;
+  gap: 16px;
+}
+
+.shell .catalog-search,
+.shell .user-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.shell .catalog-search label,
+.shell .user-search label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  color: #414b59;
+}
+
+.shell .catalog-search .ant-input,
+.shell .catalog-search .ant-select,
+.shell .user-search .ant-input,
+.shell .user-search .ant-select {
+  min-width: 160px;
+  max-width: 100%;
+}
+
+.shell .catalog-search .ant-btn,
+.shell .user-search .ant-btn {
+  min-height: var(--ve-control-height);
+}
+
+.shell .catalog-status-tabs {
+  border-bottom: 1px solid #e5e9ef;
+  margin-bottom: 16px;
+}
+
+.shell .catalog-status-tabs button {
+  min-height: 44px;
+  padding: 0 18px;
+  color: #626b78;
+}
+
+.shell .catalog-status-tabs .is-active {
+  color: #0958d9;
+  font-weight: 600;
+}
+
+.shell .catalog-toolbar {
+  margin: 0 0 16px;
+  gap: 10px;
+}
+
+/* 商品列表 */
+
+.shell .product-list-info,
+.shell .merchant-product-info {
+  gap: 14px;
+  align-items: center;
+}
+
+.shell .product-list-info .catalog-thumb,
+.shell .merchant-product-info .catalog-thumb {
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #f7f8fa;
+}
+
+.shell .product-list-text,
+.shell .merchant-product-text {
+  gap: 5px;
+}
+
+.shell .product-list-name.ant-btn,
+.shell .merchant-product-text .ant-btn-link {
+  color: #0958d9;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.shell .product-list-text small,
+.shell .merchant-product-text small {
+  color: #626b78;
+  font-size: 12px;
+}
+
+.shell .product-list-pagination,
+.shell .merchant-list-pagination {
+  padding-top: 20px;
+  border-top: 1px solid #edf0f4;
+  margin-top: 8px;
+}
+
+/* 保留复杂商品编辑页独立路由 */
+
+.shell .catalog-editor .editor-sheet {
+  border-radius: 8px;
+  background: #fff;
+}
+
+.shell .catalog-editor .editor-tabs [role=tab] {
+  min-height: 48px;
+  font-size: 14px;
+}
+
+.shell .catalog-editor .editor-actions {
+  border-top: 1px solid #e5e9ef;
+  padding-block: 16px;
+}
+
+/* 窄屏与触屏 */
+
+@media (max-width: 900px) {
+  .shell .content {
+    padding: 12px;
+  }
+
+  .shell .topbar {
+    padding-inline: 12px !important;
+  }
+
+  .shell .head h1 {
+    font-size: 18px;
+  }
+}
+
+@media (pointer: coarse) {
+  .shell .ant-btn,
+  .shell .catalog-status-tabs button,
+  .shell .workspace-tabs button {
+    min-height: 48px;
+  }
+
+  .shell .sidebar .ant-menu-item,
+  .shell .sidebar .ant-menu-submenu-title {
+    min-height: 48px;
+    line-height: 48px;
+  }
+}
+
+/* ADMIN-ALIGNMENT-V5 */
+
+.shell {
+    --ve-control-height: 32px;
+    --ve-page-padding: 16px;
+}
+
+/* 筛选项统一横向排列 */
+.shell .catalog-search,
+.shell .user-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    padding: 0;
+    margin: 0 0 16px;
+}
+
+.shell .catalog-search > label,
+.shell .user-search > label,
+.shell .catalog-more > label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    width: auto;
+    max-width: 100%;
+    margin: 0;
+    font-size: 13px;
+    line-height: 32px;
+    white-space: nowrap;
+    color: #303133;
+}
+
+/* 禁止输入框宽度100%导致标签被挤到上一行 */
+.shell .catalog-search label > .ant-input,
+.shell .user-search label > .ant-input,
+.shell .catalog-search label > .ant-input-affix-wrapper,
+.shell .user-search label > .ant-input-affix-wrapper {
+    width: 220px;
+    min-width: 0;
+    max-width: 100%;
+    height: 32px;
+    flex: 0 1 220px;
+}
+
+.shell .catalog-search label > .ant-select,
+.shell .user-search label > .ant-select {
+    width: 180px;
+    min-width: 0;
+    height: 32px;
+    flex: 0 1 180px;
+}
+
+.shell .catalog-search > .ant-space,
+.shell .user-search > .ant-space {
+    align-items: center;
+    gap: 8px !important;
+}
+
+.shell .catalog-search .ant-btn,
+.shell .user-search .ant-btn,
+.shell .catalog-toolbar .ant-btn {
+    height: 32px;
+    min-height: 32px;
+    padding-inline: 14px;
+    border-radius: 4px;
+}
+
+.shell .catalog-more {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    flex-basis: 100%;
+}
+
+/* 商品列表减少无意义留白 */
+.shell .catalog-list .ant-card-body {
+    padding: 20px;
+}
+
+.shell .catalog-list .catalog-search {
+    padding: 0;
+    margin-bottom: 12px;
+}
+
+.shell .catalog-list .catalog-status-tabs {
+    margin: 0 0 16px;
+}
+
+.shell .catalog-status-tabs button {
+    min-height: 40px;
+    padding-inline: 16px;
+}
+
+.shell .catalog-list .catalog-toolbar {
+    margin: 0 0 16px;
+}
+
+/* 表格及分页统一对齐 */
+.shell .catalog-list .ant-table-thead > tr > th,
+.shell .catalog-list .ant-table-tbody > tr > td {
+    vertical-align: middle;
+}
+
+.shell .product-list-pagination,
+.shell .merchant-list-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-top: 16px;
+}
+
+.shell .product-list-pagination .ant-pagination,
+.shell .merchant-list-pagination .ant-pagination {
+    margin: 0 0 0 auto;
+}
+
+/* 窄屏保留完整筛选能力 */
+@media (max-width: 720px) {
+    .shell .catalog-search > label,
+    .shell .user-search > label,
+    .shell .catalog-more > label {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .shell .catalog-list .ant-card-body {
+        padding: 12px;
+    }
+}
+
+@media (pointer: coarse) {
+    .shell .catalog-search .ant-btn,
+    .shell .user-search .ant-btn,
+    .shell .catalog-toolbar .ant-btn {
+        min-height: 48px;
+        height: auto;
+    }
+}
+
+
+/* ADMIN-WORKSPACE-V6 */
+
+/* 工作区 */
+.shell .content {
+    background: #f2f4f7;
+}
+
+.shell .content .ant-card {
+    border-radius: 6px;
+    border-color: #e5e9ef;
+    box-shadow: none;
+}
+
+.shell .content .ant-card-head {
+    min-height: 48px;
+    padding-inline: 20px;
+    border-bottom-color: #edf0f4;
+}
+
+.shell .content .ant-card-head-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #303133;
+}
+
+.shell .content .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* 表格 */
+.shell .content .ant-table {
+    font-size: 14px;
+    color: #303133;
+}
+
+.shell .content .ant-table-thead > tr > th {
+    background: #f5f7fa !important;
+    color: #414b59;
+    font-weight: 600;
+    padding: 12px 16px;
+    vertical-align: middle;
+}
+
+.shell .content .ant-table-tbody > tr > td {
+    padding: 12px 16px;
+    vertical-align: middle;
+    border-bottom-color: #edf0f4;
+    line-height: 1.6;
+}
+
+.shell .content .ant-table-tbody > tr:hover > td {
+    background: #f5f8ff;
+}
+
+.shell .content .ant-table-wrapper {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.shell .content .ant-table-cell-fix-right {
+    background: #fff;
+}
+
+.shell .content .ant-table-thead .ant-table-cell-fix-right {
+    background: #f5f7fa !important;
+}
+
+/* 表格操作 */
+.shell .content .ant-table .ant-btn-link {
+    padding-inline: 6px;
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.shell .content .ant-table .ant-tag {
+    margin-inline-end: 4px;
+    border-radius: 4px;
+    line-height: 22px;
+    font-size: 12px;
+}
+
+/* 按钮 */
+.shell .content .ant-btn {
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+.shell .content .ant-btn-default:not(:disabled) {
+    border-color: #d9dee6;
+}
+
+.shell .content .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) {
+    background: #0958d9;
+}
+
+.shell .content .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):hover {
+    background: #074bb9;
+}
+
+/* 常规表单 */
+.shell .content .ant-form-item {
+    margin-bottom: 20px;
+}
+
+.shell .content .ant-form-item-label > label {
+    font-size: 14px;
+    color: #414b59;
+}
+
+.shell .content .ant-input,
+.shell .content .ant-input-affix-wrapper,
+.shell .content .ant-input-number,
+.shell .content .ant-select-selector,
+.shell .content .ant-picker {
+    border-radius: 4px;
+}
+
+.shell .content .ant-form-item-explain,
+.shell .content .ant-form-item-extra {
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* 分页 */
+.shell .content .ant-table-pagination {
+    margin: 20px 0 0;
+    justify-content: flex-end;
+}
+
+.shell .content .ant-pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+.shell .content .ant-pagination-item {
+    border-radius: 4px;
+}
+
+.shell .content .ant-pagination-item-active {
+    border-color: #0958d9;
+}
+
+/* 详情信息 */
+.shell .content .ant-descriptions-bordered
+.ant-descriptions-item-label {
+    background: #f7f8fa;
+    color: #626b78;
+    font-weight: 400;
+}
+
+.shell .content .ant-descriptions-item-content {
+    color: #303133;
+    overflow-wrap: anywhere;
+}
+
+/* 商品编辑工作区 */
+.shell .catalog-editor .editor-sheet {
+    padding: 0 24px 20px;
+    border: 1px solid #e5e9ef;
+    border-radius: 6px;
+}
+
+.shell .catalog-editor .editor-tabs {
+    margin: 0 0 24px;
+    gap: 0;
+}
+
+.shell .catalog-editor .editor-tabs [role=tab] {
+    min-height: 48px;
+    padding-inline: 20px;
+}
+
+.shell .catalog-editor .editor-label {
+    color: #414b59;
+    font-size: 14px;
+}
+
+.shell .catalog-editor .editor-basic .editor-field,
+.shell .catalog-editor .editor-form .editor-field,
+.shell .catalog-editor .editor-cover-row,
+.shell .catalog-editor .editor-media-row {
+    grid-template-columns: 120px minmax(0,1fr);
+    gap: 16px;
+}
+
+.shell .catalog-editor .editor-actions {
+    background: #fff;
+    padding: 16px 0;
+    border-top: 1px solid #e5e9ef;
+}
+
+/* 键盘及窄屏 */
+.shell .content :focus-visible {
+    outline: 2px solid #0958d9;
+    outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+    .shell .catalog-editor .editor-sheet {
+        padding: 0 12px 16px;
+    }
+
+    .shell .catalog-editor .editor-basic .editor-field,
+    .shell .catalog-editor .editor-form .editor-field,
+    .shell .catalog-editor .editor-cover-row,
+    .shell .catalog-editor .editor-media-row {
+        grid-template-columns: minmax(0,1fr);
+        gap: 8px;
+    }
+
+    .shell .catalog-editor .editor-label {
+        text-align: left;
+    }
+
+    .shell .catalog-editor .editor-actions {
+        position: static;
+    }
+}
+
+@media (pointer: coarse) {
+    .shell .content .ant-btn {
+        min-height: 48px;
+    }
+}
+
+
+/* PRODUCT-EDITOR-V7 */
+
+.shell .editor-v7 {
+    --editor-label-width: 120px;
+    --editor-field-gap: 16px;
+    --editor-input-width: 480px;
+    gap: 16px;
+    overflow: visible;
+}
+
+.shell .editor-v7 .editor-page-head {
+    min-height: 36px;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.shell .editor-v7 .editor-page-head h1 {
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.shell .editor-v7 .editor-sheet {
+    padding: 20px 24px 0;
+    min-width: 0;
+    overflow: visible;
+}
+
+.shell .editor-v7 .editor-v7-tabs {
+    margin: 0 0 24px;
+    padding: 0;
+    gap: 0;
+    border-bottom: 1px solid #e5e9ef;
+}
+
+.shell .editor-v7 .editor-tabs [role=tab] {
+    min-width: 104px;
+    min-height: 48px;
+    padding: 12px 24px;
+    text-align: center;
+}
+
+.shell .editor-v7 .editor-tabs .is-active {
+    color: #0958d9;
+    background: #f5f8ff;
+}
+
+.shell .editor-v7 .editor-section {
+    min-width: 0;
+    gap: 20px;
+    padding-bottom: 24px;
+}
+
+.shell .editor-v7 .editor-section[hidden] {
+    display: none;
+}
+
+/* 基础资料统一对齐 */
+
+.shell .editor-v7 .editor-basic,
+.shell .editor-v7 .editor-media {
+    max-width: 1000px;
+    width: 100%;
+    gap: 20px;
+}
+
+.shell .editor-v7 .editor-basic .editor-field,
+.shell .editor-v7 .editor-cover-row,
+.shell .editor-v7 .editor-media-row {
+    display: grid;
+    grid-template-columns:
+        var(--editor-label-width) minmax(0,1fr);
+    gap: var(--editor-field-gap);
+    align-items: start;
+    margin: 0;
+}
+
+.shell .editor-v7 .editor-label {
+    padding-top: 7px;
+    line-height: 20px;
+    text-align: right;
+    color: #414b59;
+    font-size: 14px;
+}
+
+.shell .editor-v7 .editor-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+}
+
+.shell .editor-v7 .editor-control > input,
+.shell .editor-v7 .editor-control > select,
+.shell .editor-v7 .editor-control > textarea {
+    width: 100%;
+    max-width: var(--editor-input-width);
+    min-height: 36px;
+    border-radius: 4px;
+    padding: 7px 12px;
+}
+
+.shell .editor-v7 .editor-control > small {
+    flex-basis: 100%;
+    max-width: var(--editor-input-width);
+    text-align: right;
+}
+
+.shell .editor-v7 .editor-control > textarea {
+    min-height: 96px;
+    resize: vertical;
+}
+
+/* 商品图片 */
+
+.shell .editor-v7 .catalog-image-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fill,minmax(min(176px,100%),1fr));
+    gap: 12px;
+    align-items: start;
+}
+
+.shell .editor-v7 .catalog-image-tile {
+    width: auto;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #e5e9ef;
+    border-radius: 6px;
+    background: #fff;
+    gap: 10px;
+    overflow-wrap: anywhere;
+}
+
+.shell .editor-v7 .catalog-cover-tile {
+    width: min(100%,480px);
+}
+
+.shell .editor-v7 .catalog-image-tile
+.catalog-image-preview {
+    width: 112px;
+    height: 112px;
+    max-width: 100%;
+    padding: 4px;
+    background: #f7f8fa;
+    border: 1px dashed #cbd3df;
+}
+
+.shell .editor-v7 .catalog-image-tile .ant-btn {
+    font-size: 12px;
+    padding-inline: 8px;
+    white-space: normal;
+    height: auto;
+    min-height: 32px;
+}
+
+/* 规格组及规格值 */
+
+.shell .editor-v7 .editor-v7-options .editor-sku {
+    padding: 16px;
+    background: #f7f8fa;
+    border: 1px solid #e5e9ef;
+    border-radius: 6px;
+}
+
+.shell .editor-v7 .editor-v7-values {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit,minmax(min(220px,100%),1fr));
+    max-width: none;
+    gap: 12px;
+    margin: 16px 0;
+}
+
+.shell .editor-v7 .editor-v7-values > .editor-field {
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #e5e9ef;
+    border-radius: 4px;
+}
+
+.shell .editor-v7 .editor-sku .editor-grid {
+    grid-template-columns:
+        repeat(auto-fit,minmax(min(220px,100%),1fr));
+    gap: 16px;
+}
+
+.shell .editor-v7 .sku-batch-bar {
+    padding: 12px;
+    background: #f2f5fa;
+    border: 1px solid #e5e9ef;
+    border-radius: 4px;
+}
+
+.shell .editor-v7 .sku-table-scroll {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+/* 富文本编辑区域 */
+
+.shell .editor-v7 .catalog-detail-toolbar {
+    padding: 12px;
+    margin: 12px 0 0;
+    gap: 6px;
+    background: #f5f7fa;
+    border: 1px solid #d9dee6;
+    border-radius: 6px 6px 0 0;
+}
+
+.shell .editor-v7 .catalog-detail-toolbar .ant-btn {
+    font-size: 13px;
+    padding-inline: 10px;
+}
+
+.shell .editor-v7 .catalog-detail-body {
+    min-height: 360px;
+    padding: 20px;
+    line-height: 1.8;
+    border: 1px solid #d9dee6;
+    border-top: 0;
+    border-radius: 0 0 6px 6px;
+}
+
+.shell .editor-v7 .catalog-detail-phone {
+    width: min(100%,375px);
+    margin: 24px auto 0;
+    border: 8px solid #263548;
+    border-radius: 24px;
+    padding: 16px;
+    min-height: 360px;
+}
+
+/* 底部操作栏 */
+
+.shell .editor-v7 .editor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 0 -24px;
+    padding: 16px 24px;
+    background: #fff;
+    border-top: 1px solid #e5e9ef;
+    box-shadow: 0 -4px 16px rgba(15,35,60,.05);
+}
+
+.shell .editor-v7 .editor-actions .ant-space {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px !important;
+}
+
+.shell .editor-v7 .editor-actions .ant-btn {
+    min-width: 88px;
+    min-height: 36px;
+}
+
+@media (max-width: 900px) {
+    .shell .editor-v7 {
+        --editor-label-width: 100px;
+    }
+
+    .shell .editor-v7 .editor-actions {
+        position: static;
+    }
+}
+
+@media (max-width: 720px) {
+    .shell .editor-v7 .editor-sheet {
+        padding: 12px;
+    }
+
+    .shell .editor-v7 .editor-basic .editor-field,
+    .shell .editor-v7 .editor-cover-row,
+    .shell .editor-v7 .editor-media-row {
+        grid-template-columns: minmax(0,1fr);
+        gap: 8px;
+    }
+
+    .shell .editor-v7 .editor-label {
+        text-align: left;
+        padding-top: 0;
+    }
+
+    .shell .editor-v7 .editor-actions {
+        margin: 0;
+        padding: 12px 0;
+    }
+
+    .shell .editor-v7 .editor-tabs [role=tab] {
+        min-width: 0;
+        padding-inline: 12px;
+    }
+}
+
+@media (pointer: coarse) {
+    .shell .editor-v7 .ant-btn {
+        min-height: 48px;
+    }
+}
+
+
+/* CATEGORY-CASCADER-V1 */
+
+.ve-category-cascader {
+    width: 100%;
+    min-width: 0;
+}
+
+.ve-category-cascader .ant-select-selector {
+    min-height: 36px;
+    border-radius: 4px !important;
+}
+
+.ve-category-cascader-popup {
+    padding: 4px;
+    border-radius: 6px;
+}
+
+.ve-category-cascader-popup .ant-cascader-menu {
+    min-width: 150px;
+    height: 280px;
+    padding: 4px;
+}
+
+.ve-category-cascader-popup .ant-cascader-menu-item {
+    min-height: 36px;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+.ve-category-cascader-popup
+.ant-cascader-menu-item-active {
+    color: #0958d9;
+    background: #e8f0ff !important;
+    font-weight: 500;
+}
+
+@media(max-width:700px) {
+    .ve-category-cascader-popup .ant-cascader-menu {
+        min-width: 110px;
+        max-width: 150px;
+    }
+}
+
+/* PLATFORM-BRAND-LOGO-V8 */
+.platform-brand-logo {
+    display: inline-flex;
+    width: 64px;
+    height: 64px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid #d9d9d9;
+    border-radius: 6px;
+    background: #fafafa;
+}
+
+.platform-brand-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.platform-brand-logo span {
+    font-size: 12px;
+    color: #595959;
+    text-align: center;
+}

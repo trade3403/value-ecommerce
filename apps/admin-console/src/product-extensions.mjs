@@ -1,11 +1,12 @@
 // Draft-only form mapping. Never silently drop a previously stored extension.
-export const attributeFields=[
+export const storedAttributeFields=[
  ['SPU编码','spu_code',64],['商品条码','barcode',64],['搜索关键词','search_keywords',500],
  ['生产商','manufacturer_name',160],['产地编码（两位大写字母）','origin_country_code',2],
  ['售后保障摘要','warranty_summary',500]
 ];
+export const attributeFields=[['售后保障摘要','warranty_summary',500]];
 export const physicalFields=[['SKU条码','barcode',64],['重量（克）','weight_grams',10],['长度（毫米）','length_mm',10],['宽度（毫米）','width_mm',10],['高度（毫米）','height_mm',10]];
-export const blankAttributes=()=>({...Object.fromEntries(attributeFields.map(([,k])=>[k,''])),parameters:[]});
+export const blankAttributes=()=>({...Object.fromEntries(storedAttributeFields.map(([,k])=>[k,''])),parameters:[]});
 export const blankDetail=()=>({...Object.fromEntries(physicalFields.map(([,k])=>[k,''])),selected:[]});
 const fail=message=>{throw new Error(message);};
 const fold=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
@@ -45,7 +46,7 @@ export function serializeExtensions(form){
  const result={};
  if(form.attributes!==null){
   const a=form.attributes,out={};
-  for(const [label,k,max] of attributeFields)out[k]=text(a[k],max,label,true);
+  for(const [label,k,max] of storedAttributeFields)out[k]=text(a[k],max,label,true);
   if(out.origin_country_code&&!/^[A-Z]{2}$/.test(out.origin_country_code))fail('产地编码必须为两位大写字母');
   if(!Array.isArray(a.parameters)||a.parameters.length>50)fail('商品参数最多50条');
   const seen=new Set();

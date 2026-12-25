@@ -1,6 +1,6 @@
 /**
- * 店铺分类树 UI 预览。
- * preview=true，非正式店铺类目字典；完整树一次返回，has_more=false，禁止伪分页。
+ * 商品分类树 UI 预览。
+ * preview=true，非正式商品类目字典；完整树一次返回，has_more=false，禁止伪分页。
  */
 
 function clone(value) {
@@ -137,7 +137,7 @@ export function buildStoreCategories(storeId, {
     source: 'ui_fixture',
     store_id: id,
     has_more: false,
-    note: '静态设计示例 · 非真实店铺分类',
+    note: '静态设计示例 · 非真实商品分类',
     end_label: '已显示当前分类',
     all_products: {
       available: true,
@@ -155,7 +155,7 @@ export function buildStoreCategories(storeId, {
       items: [],
       error: {
         title: '请先登录',
-        description: '登录后可查看店铺分类。',
+        description: '登录后可查看商品分类。',
         retryable: false,
         code: 'UNAUTHENTICATED',
       },
@@ -172,10 +172,10 @@ export function buildStoreCategories(storeId, {
         available: false,
         label: '全部商品',
         path: '',
-        message: '店铺分类服务尚未接入',
+        message: '商品分类服务尚未接入',
       },
       error: {
-        title: '店铺分类服务尚未接入',
+        title: '商品分类服务尚未接入',
         description: '分类接口未开放，暂不可查看。',
         retryable: true,
         code: 'UNAVAILABLE',
@@ -208,10 +208,10 @@ export function buildStoreCategories(storeId, {
         available: false,
         label: '全部商品',
         path: '',
-        message: '无权查看该店铺分类',
+        message: '无权查看该商品分类',
       },
       error: {
-        title: '无权查看该店铺分类',
+        title: '无权查看该商品分类',
         description: '请从授权店铺入口进入。',
         retryable: false,
         code: 'FORBIDDEN',
@@ -229,7 +229,7 @@ export function buildStoreCategories(storeId, {
       query_ok: true,
       items: [],
       empty: {
-        title: '暂无店铺分类',
+        title: '暂无商品分类',
         description: '可前往店铺查看全部商品',
         action_label: '查看全部商品',
         action_path: productsPath(id),
@@ -256,7 +256,12 @@ export function resolveStoreCategoryFilterIds(storeId, categoryId) {
       return [parent.id, ...(parent.children || []).map((c) => c.id)]
     }
     for (const child of parent.children || []) {
-      if (child.id === id) return [child.id]
+      if (child.id === id) {
+        return [child.id, ...(child.children || []).map((c) => c.id)]
+      }
+      for (const leaf of child.children || []) {
+        if (leaf.id === id) return [leaf.id]
+      }
     }
   }
   return [id]

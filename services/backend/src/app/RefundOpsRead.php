@@ -31,7 +31,7 @@ final class RefundOpsRead
         if ($where) {
             $sql .= ' WHERE '.implode(' AND ', $where);
         }
-        $sql .= ' ORDER BY r.id';
+        $sql .= ' ORDER BY r.id DESC';
         return [$sql, $args];
     }
 
@@ -43,7 +43,7 @@ final class RefundOpsRead
             $sql .= ' WHERE e.merchant_id=?';
             $args[] = $merchant;
         }
-        $sql .= ' ORDER BY e.id';
+        $sql .= ' ORDER BY e.id DESC';
         return [$sql, $args];
     }
 

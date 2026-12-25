@@ -10,9 +10,9 @@ use think\Request;
 use think\Response;
 
 /**
- * Local-life public read projection via A LocalLifePublicRead.
- * Distance stays null; no trade actions.
+ * Local-life public projection + booking/purchase intent via admin trade_mode.
  */
+
 final class ConsumerLocalLifeController
 {
     private static function reply(array $data, int $status = 200): Response
@@ -27,7 +27,19 @@ final class ConsumerLocalLifeController
 
     private static function gateEnabled(): bool
     {
-        return getenv('CONSUMER_LOCAL_LIFE_ENABLED') === '1';
+        $env = getenv('CONSUMER_LOCAL_LIFE_ENABLED');
+        if ($env === '0') {
+            return false;
+        }
+        if ($env === '1') {
+            return true;
+        }
+        try {
+            require_once dirname(__DIR__).'/LocalLifeOps.php';
+            return \app\LocalLifeOps::readConfig(self::db())['enabled'] === true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private static function db(): \PDO
@@ -128,6 +140,51 @@ final class ConsumerLocalLifeController
         }
         try {
             return self::reply(['data' => LocalLifePublicRead::detail(self::db(), $publicId)]);
+        } catch (\Throwable $e) {
+            return self::mapThrowable($e);
+        }
+    }
+
+    public static function book(Request $request): Response
+    {
+        if (!self::gateEnabled()) {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $publicId = $request->route('id');
+        if (!is_string($publicId) || $publicId === '') {
+            return self::error('NOT_FOUND', 404);
+        }
+        $body = json_decode($request->getContent(), true);
+        if (!is_array($body) || !is_string($body['idempotency_key'] ?? null)) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+        $note = is_string($body['note'] ?? null) ? $body['note'] : '';
+        try {
+            require_once dirname(__DIR__).'/LocalLifeOps.php';
+            $data = \app\LocalLifeOps::book(
+                $ctx['db'],
+                (int)$ctx['session']['user_id'],
+                (int)$ctx['session']['user_id'],
+                $publicId,
+                $body['idempotency_key'],
+                $note
+            );
+            return self::reply(['data' => $data]);
+        } catch (\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (\RuntimeException $e) {
+            $m = $e->getMessage();
+            if ($m === 'NOT_FOUND') {
+                return self::error('NOT_FOUND', 404);
+            }
+            if ($m === 'LOCAL_LIFE_DISABLED' || $m === 'TRADE_DISABLED') {
+                return self::error('CAPABILITY_DISABLED', 503);
+            }
+            return self::error('SERVICE_UNAVAILABLE', 503);
         } catch (\Throwable $e) {
             return self::mapThrowable($e);
         }

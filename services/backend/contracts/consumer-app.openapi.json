@@ -1066,6 +1066,71 @@
               "type": "string",
               "pattern": "^[1-9][0-9]{0,19}$"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "comprehensive",
+                "sales",
+                "price"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "free_shipping",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "shipping_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "express",
+                "pickup"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1265,7 +1330,9 @@
                         "min_price",
                         "max_price",
                         "cover_url",
-                        "skus"
+                        "skus",
+                        "gallery_images",
+                        "detail_images"
                       ],
                       "additionalProperties": false,
                       "properties": {
@@ -1315,6 +1382,20 @@
                         "cover_url": {
                           "type": "string",
                           "nullable": true
+                        },
+                        "gallery_images": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
+                        },
+                        "detail_images": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50
                         },
                         "skus": {
                           "type": "array",
@@ -1433,7 +1514,7 @@
     "/api/app/v1/categories": {
       "get": {
         "security": [],
-        "description": "Only entries with currently eligible products. No private fields or delivery promise. Anonymous read-only candidate; CONSUMER_CATALOG_ENABLED=1 required; disabled by default. Prices are stored decimal strings, not checkout quotes. Cover URLs point to the C product cover route.",
+        "description": "Without merchant_public_id, returns the platform category tree maintained by the admin console, including nested children. With merchant_public_id, returns merchant shop categories that currently have eligible products. Anonymous read-only candidate; CONSUMER_CATALOG_ENABLED=1 required; disabled by default.",
         "parameters": [
           {
             "name": "page",
@@ -1500,6 +1581,12 @@
                               "name": {
                                 "type": "string"
                               },
+                              "cover_url": {
+                                "type": "string"
+                              },
+                              "children": {
+                                "type": "array"
+                              },
                               "product_count": {
                                 "type": "string"
                               },
@@ -1510,9 +1597,7 @@
                             },
                             "required": [
                               "id",
-                              "name",
-                              "merchant_public_id",
-                              "product_count"
+                              "name"
                             ]
                           }
                         },
@@ -4480,6 +4565,10 @@
                         "updated_at": {
                           "type": "string",
                           "nullable": true
+                        },
+                        "avatar_url": {
+                          "type": "string",
+                          "nullable": true
                         }
                       }
                     }
@@ -4561,6 +4650,10 @@
                         "updated_at": {
                           "type": "string",
                           "nullable": true
+                        },
+                        "avatar_url": {
+                          "type": "string",
+                          "nullable": true
                         }
                       }
                     }
@@ -4574,6 +4667,83 @@
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/app/v1/profile/avatar": {
+      "post": {
+        "operationId": "consumerProfileAvatarUpload",
+        "summary": "Upload own avatar image",
+        "security": [
+          {
+            "consumerBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Own profile after avatar update"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/app/v1/avatars/{file}": {
+      "get": {
+        "operationId": "consumerAvatarBytes",
+        "summary": "Read a stored consumer avatar by unguessable file name",
+        "security": [],
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}\\.(?:jpg|png)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Avatar image bytes"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -7352,7 +7522,119 @@
           }
         },
         "operationId": "consumerCatalogCover",
-        "description": "Read current eligible catalog. Anonymous read-only candidate; CONSUMER_CATALOG_ENABLED=1 required; disabled by default. Prices are stored decimal strings, not checkout quotes. Cover URLs point to the C product cover route."
+        "description": "Read current eligible catalog cover bytes. If no dedicated cover is registered, the first gallery image is used. Anonymous read-only candidate; CONSUMER_CATALOG_ENABLED=1 required; disabled by default."
+      }
+    },
+    "/api/app/v1/products/{id}/media/{media_id}": {
+      "get": {
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            }
+          },
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified registered gallery or detail image bytes for an eligible published product",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, not eligible, or no registered media",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Disabled, missing schema, unavailable resource or detail limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "consumerCatalogMedia",
+        "description": "Read registered gallery or detail image bytes by product id and media id. Never accepts an object key. Anonymous read-only candidate; CONSUMER_CATALOG_ENABLED=1 required."
       }
     },
     "/api/app/v1/merchants": {
@@ -10219,6 +10501,71 @@
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,19}$"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "comprehensive",
+                "sales",
+                "price"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "free_shipping",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "shipping_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "express",
+                "pickup"
+              ]
             }
           }
         ],

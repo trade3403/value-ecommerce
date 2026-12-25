@@ -1,5 +1,32 @@
 # 第三代工具价值电商平台
 
+## 2026-12-22 客服中心头图随页滚动（未提交，待 CI）
+客服中心顶部插画已改为随页面滚动，工单表单改为纵向排版。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 个人资料可上传头像（未提交，待 CI）
+消费者可在个人资料页上传头像。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 商品详情不再全部显示苹果样例（未提交，待 CI）
+正式商品详情已按各自商品打开。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 商城列表可加入购物车（未提交，待 CI）
+商城、搜索和首页商品卡可以把商品加入真实购物车。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 刚登录后不再误报登录失效（未提交，待 CI）
+消费者重新登录成功后，不再被上一次的登录失效弹窗挡住。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 首页快捷入口回到五项（未提交，待 CI）
+消费者首页轮播下改回贡献值、券包、本地生活、激励视频、签到。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 商品审核入口提前（未提交，待 CI）
+平台后台商品审核改为侧栏、商品列表和仪表盘直接进入，不再藏在「更多操作」。详见 [平台后台 STATUS](docs/development/admin-console/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 搜索页销量和配送筛选补上可见结果（未提交，待 CI）
+搜索页点销量和配送筛选后，结果会按真实销量和配送方式变化。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 搜索页排序和筛选接到真实目录（未提交，待 CI）
+搜索页综合、销量、价格和筛选已按真实商品目录生效。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
 ## 2026-12-14 当前交付基准
 当前交付顺序以 [V1.1交付路线](docs/development/RELEASE_ROADMAP_V1.1.md) 为准：一期商城内部闭环及微信小程序真实收款，二期外部生态与H5/App。接续先读该路线、实时CI与各线任务；旧交接中的APP最后开发顺序不再适用。
 
@@ -10,6 +37,69 @@
 - [总研发计划](docs/development/MASTER_PLAN.md) · [45 天进度表](docs/development/DEVELOPMENT_SCHEDULE.md) · [技术栈](docs/development/TECH_STACK.md)
 - [数据库设计](docs/development/DATABASE_DESIGN.md) · [API 设计](docs/development/API_DESIGN.md) · [CI/CD 计划](docs/development/CI_CD_PLAN.md)
 - [平台后台](docs/development/admin-console/STATUS.md) · [商家工作台](docs/development/merchant-workbench/STATUS.md) · [后端](docs/development/backend/STATUS.md) · [服务商](docs/development/provider-workbench/STATUS.md) · [消费者 APP](docs/development/consumer-app/STATUS.md)
+
+## 2026-12-22 演示商品补上配送信息（未提交，待 CI）
+25 件演示商品详情原先都显示配送信息暂未提供，现已按后台已有选项写成快递配送、包邮。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 顾客端店铺名和剩余测试痕迹（未提交，待 CI）
+演示店铺对外名称改为「价值优选」，顾客页不再显示原来的流程店名、探测工单和验收私信。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 继续清理顾客侧测试痕迹（未提交，待 CI）
+「全部订单」不再带错误状态参数，演示账号的测试收藏、浏览记录和测试地址也已清掉。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 顾客订单列表清掉测试单（未提交，待 CI）
+演示账号「我的订单」里的测试单已从顾客列表拿掉，订单记录仍保留。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 演示商品目录替换测试商品（未提交，待 CI）
+顾客端已换成 25 件有名称和封面的演示商品，原先测试商品已下架未删除。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 评价通过不再强制填写原因（未提交，待 CI）
+平台后台通过商品评价时不用再填原因，拒绝仍须填写。详见 [平台后台 STATUS](docs/development/admin-console/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 商品评价审核入口提前（未提交，待 CI）
+平台后台把评价审核改成「商品评价审核」，放在商品管理后面；仪表盘和菜单直接显示待审数量，列表默认只看待审核。详见 [平台后台 STATUS](docs/development/admin-console/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 已评价订单改为展示评价内容（未提交，待 CI）
+消费者已评价后再打开评价页会看到本人评价。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 订单去评价可点、待收货可确认收货（未提交，待 CI）
+消费者订单列表去评价可点，待收货可确认收货。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 评价闭环：发货后评价、待审、通过后公开（未提交，待 CI）
+消费者发货后可评价，平台审核通过后才公开。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)、[平台后台 STATUS](docs/development/admin-console/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 首页分类不再滤成空列表（未提交，待 CI）
+消费者首页热门推荐已按平台分类编号取商品。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-22 商城分类、评价、店铺封面和未登录提示（未提交，待 CI）
+消费者商城一级分类、商品评价、店铺封面和未登录提示已按顾客路径修正。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。测试商品资料仍待授权目录。人工视觉和 CI 待验。
+
+## 2026-12-22 商品新增/编辑去掉商品扩展资料（未提交，待 CI）
+总后台和商家新增/编辑商品不再显示商品扩展资料，也不再填写售后保障摘要和商品参数。已有旧值保存时继续带回。详见各端 STATUS。8181 与 mall.test 已部署。人工视觉和 CI 待验。
+
+## 2026-12-22 商品编辑去掉无前台用途的扩展字段（未提交，待 CI）
+总后台和商家新增/编辑商品不再填写货号、条码、搜索关键词、生产商和产地。保障摘要和商品参数后来也从编辑页去掉。详见各端 STATUS。8181 与 mall.test 已部署。人工视觉和 CI 待验。
+
+## 2026-12-22 商品只使用商品分类（未提交，待 CI）
+按确认规则，商家不再使用商家分类。总后台和商家新增商品只选商品分类，店铺页也改为商品分类。详见各端 STATUS。8181 与 mall.test 已部署。人工视觉和 CI 待验。
+
+## 2026-12-22 刷新后保持登录（未提交，待 CI）
+三个后台原先把登录令牌只放在页面内存里，一刷新就要重新登录。现登录后保存令牌，刷新时先向服务端核验会话。消费者端也补上了刷新后读取本地登录态。8181 与 mall.test 已部署。详见各端 STATUS。人工视觉和 CI 待验。
+
+## 2026-12-21 消费券页和内部字段展示（未提交，待 CI）
+消费者消费券页已去掉 `gift_grant` 这类内部字段，并按账户余额和中文记录重排。后台和商家台相关列表也不再直接显示这类编码。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-21 商城分类改读总后台平台分类（未提交，待 CI）
+消费者分类页已改为显示总后台「商品分类」里的平台分类。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-21 商品图片不显示（未提交，待 CI）
+消费者订单列表、订单详情、浏览记录和收藏等页已能显示已上传的商品封面。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-21 订单详情订单编号（未提交，待 CI）
+消费者订单详情的长订单编号改为单独一行显示，复制按钮留在标题行。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
+
+## 2026-12-21 商品管理列表和添加页（未提交，待 CI）
+总后台和商家工作台的商品列表、新增/编辑页已按参考页改成分区表单。详见两端 STATUS。人工视觉和 CI 待验。
 
 ## 当前优先任务：A-PROVIDER-OPS-01 服务商启用/停用
 

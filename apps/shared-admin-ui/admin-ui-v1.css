@@ -1,0 +1,161 @@
+/* AD-UI-01: 统一后台公共视觉规范 V1 */
+
+:root {
+  --ve-admin-primary: #0958d9;
+  --ve-admin-bg: #f3f5f8;
+  --ve-admin-surface: #ffffff;
+  --ve-admin-text: #262b33;
+  --ve-admin-secondary: #626b78;
+  --ve-admin-border: #e5e9ef;
+  --ve-admin-radius: 6px;
+  --ve-admin-space: 16px;
+}
+
+/* 表格：统一表头、内容间距及行反馈 */
+
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background: #f5f7fa;
+  color: #303743;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 14px 16px;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  border-bottom-color: #edf0f4;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr:hover > td {
+  background: #f5f8ff;
+}
+
+.ant-table-wrapper .ant-table-container {
+  border-radius: var(--ve-admin-radius);
+}
+
+.ant-table-wrapper .ant-table-cell a {
+  color: var(--ve-admin-primary);
+}
+
+.ant-table-wrapper .ant-table-cell .ant-btn-link {
+  color: var(--ve-admin-primary);
+  padding-inline: 6px;
+}
+
+/* 表单和查询控件 */
+
+.ant-form-item .ant-form-item-label > label {
+  color: var(--ve-admin-text);
+  font-weight: 500;
+}
+
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-input-number,
+.ant-picker,
+.ant-select-selector {
+  border-radius: var(--ve-admin-radius);
+}
+
+.ant-input::placeholder,
+.ant-input-affix-wrapper input::placeholder {
+  color: #697586;
+}
+
+/* 按钮和状态 */
+
+.ant-btn {
+  border-radius: var(--ve-admin-radius);
+  font-weight: 500;
+}
+
+.ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) {
+  background: var(--ve-admin-primary);
+  box-shadow: none;
+}
+
+.ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):hover {
+  background: #074bb9;
+}
+
+.ant-tag {
+  border-radius: 4px;
+  padding-inline: 8px;
+  line-height: 22px;
+}
+
+/* 卡片与分区 */
+
+.ant-card {
+  border-radius: 8px;
+  border-color: var(--ve-admin-border);
+  box-shadow: 0 1px 3px rgba(15, 35, 60, .025);
+}
+
+.ant-card .ant-card-head {
+  border-bottom-color: var(--ve-admin-border);
+}
+
+.ant-card .ant-card-head-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ant-tabs .ant-tabs-tab {
+  font-size: 14px;
+}
+
+.ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--ve-admin-primary);
+  font-weight: 600;
+}
+
+.ant-tabs .ant-tabs-ink-bar {
+  background: var(--ve-admin-primary);
+}
+
+/* 分页 */
+
+.ant-table-wrapper .ant-table-pagination {
+  margin: 20px 0 4px;
+}
+
+.ant-pagination .ant-pagination-item {
+  border-radius: 5px;
+}
+
+.ant-pagination .ant-pagination-item-active {
+  border-color: var(--ve-admin-primary);
+}
+
+.ant-pagination .ant-pagination-item-active a {
+  color: var(--ve-admin-primary);
+}
+
+/* 面包屑及可访问焦点 */
+
+.ant-breadcrumb {
+  font-size: 13px;
+}
+
+.ant-btn:focus-visible,
+.ant-pagination-item:focus-visible,
+.ant-table-cell a:focus-visible {
+  outline: 2px solid var(--ve-admin-primary);
+  outline-offset: 2px;
+}
+
+.ant-empty-description {
+  color: var(--ve-admin-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ant-btn,
+  .ant-table-cell,
+  .ant-pagination-item {
+    transition: none;
+  }
+}

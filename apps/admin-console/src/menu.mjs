@@ -19,6 +19,10 @@ export const menus = [
       {
         "key": "users-3",
         "label": "账户详情"
+      },
+      {
+        "key": "users-4",
+        "label": "客服工单"
       }
     ]
   },
@@ -69,6 +73,14 @@ export const menus = [
       {
         "key": "grid-2",
         "label": "团队管理"
+      },
+      {
+        "key": "grid-3",
+        "label": "本地生活"
+      },
+      {
+        "key": "grid-4",
+        "label": "大牌点餐"
       }
     ]
   },
@@ -80,6 +92,18 @@ export const menus = [
         "key": "products-1",
         "label": "商品管理"
       },
+      {
+        "key": "products-10",
+        "label": "商品审核"
+      },
+      {
+        "key": "products-9",
+        "label": "商品评价审核"
+      },
+      {
+        "key": "products-8",
+        "label": "商品分类"
+      },{"key":"products-brand","label":"品牌管理"},
       {
         "key": "products-2",
         "label": "分类库存"
@@ -121,12 +145,16 @@ export const menus = [
       {
         "key": "orders-3",
         "label": "发货物流"
+      },
+      {
+        "key": "orders-4",
+        "label": "支付通道配置"
       }
     ]
   },
   {
     "key": "contribution",
-    "label": "贡献值管理",
+    "label": "消费值管理",
     "children": [
       {
         "key": "contribution-1",
@@ -144,11 +172,11 @@ export const menus = [
   },
   {
     "key": "vouchers",
-    "label": "代金券管理",
+    "label": "消费券管理",
     "children": [
       {
         "key": "vouchers-1",
-        "label": "代金券账户"
+        "label": "消费券账户"
       },
       {
         "key": "vouchers-2",
@@ -156,7 +184,7 @@ export const menus = [
       },
       {
         "key": "vouchers-3",
-        "label": "生命周期草稿"
+        "label": "消费券记录"
       }
     ]
   },
@@ -189,6 +217,10 @@ export const menus = [
       {
         "key": "ads-3",
         "label": "待验证观看记录"
+      },
+      {
+        "key": "ads-4",
+        "label": "首页轮播"
       }
     ]
   },
@@ -252,7 +284,7 @@ export const menus = [
     "children": [
       {
         "key": "finance-1",
-        "label": "结算记录"
+        "label": "结算与分佣"
       },
       {
         "key": "finance-2",
@@ -293,6 +325,14 @@ export const menus = [
       {
         "key": "settings-3",
         "label": "操作日志"
+      },
+      {
+        "key": "settings-4",
+        "label": "用户协议"
+      },
+      {
+        "key": "settings-5",
+        "label": "短信配置"
       }
     ]
   }

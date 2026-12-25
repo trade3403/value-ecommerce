@@ -90,7 +90,7 @@
             </view>
 
             <HomeButton class="confirm-row" @click="openVoucher">
-              <text class="confirm-row-key">代金券</text>
+              <text class="confirm-row-key">消费券</text>
               <view class="confirm-row-value">
                 <text :class="{ 'is-discount': voucherIsDiscount }">{{ voucherLabel }}</text>
                 <image
@@ -121,7 +121,7 @@
     <template #footer>
     <view v-if="!loading && !error" class="confirm-footer">
       <view class="confirm-payable">
-        <text class="confirm-payable-label">应付：</text>
+        <text class="confirm-payable-label">{{ directMode ? '商品小计：' : '应付：' }}</text>
         <text class="confirm-payable-value">{{ payableLabel }}</text>
       </view>
       <HomeButton
@@ -144,16 +144,20 @@
           class="confirm-remark-input"
           :maxlength="remarkMax"
           placeholder="选填：留言给商家"
+          placeholder-class="confirm-remark-placeholder"
+          aria-label="订单备注"
           :show-confirm-bar="false"
         />
         <text class="confirm-remark-count">{{ remark.length }} / {{ remarkMax }}</text>
-        <HomeButton class="confirm-sheet-done" @click="remarkOpen = false">完成</HomeButton>
+        <HomeButton class="confirm-sheet-done" aria-label="完成备注" @click="remarkOpen = false">完成</HomeButton>
       </view>
     </view>
   </view>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -162,7 +166,7 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { getConsumerToken } from '../api/client.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { adaptCheckoutPreview } from '../utils/checkout-preview-map.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 
@@ -170,6 +174,13 @@ const VOUCHER_STORAGE_KEY = 'consumer_order_voucher_selection'
 const DRAFT_IDEMPOTENCY_KEY = 'consumer_order_draft_idempotency'
 
 const itemIds = ref([])
+const directMode = ref(false)
+const directRequest = ref(null)
+const directInvalid = ref(false)
+const directDraftKey = ref('')
+const directDraftContext = ref('')
+const directCreatedOrder = ref('')
+
 const checkoutContext = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -221,7 +232,9 @@ const voucherIsDiscount = computed(() => {
   if (Number(summary.value?.voucher_amount || 0) > 0) return true
   return Boolean(selectedVoucher.value?.voucher_id && selectedVoucher.value?.display_discount)
 })
-const payableLabel = computed(() => summary.value?.display_total || '¥ —')
+const payableLabel = computed(() => directMode.value
+  ? moneyLabel(summary.value?.goods_amount)
+  : (summary.value?.display_total || '¥ —'))
 const remarkMax = computed(() => Number(preview.value?.remark_max_length) || 100)
 const remarkPreview = computed(() => {
   const text = remark.value.trim()
@@ -233,12 +246,46 @@ const previewNote = computed(() => {
 })
 
 const canAttemptSubmit = computed(() => {
-  if (!items.value.length) return false
-  if (!address.value) return false
-  return true
+  if (loading.value || submitting.value || directCreatedOrder.value) {
+    return false
+  }
+
+  if (directMode.value) {
+    return Boolean(
+      items.value.length === 1
+      && address.value?.id
+      && checkoutContext.value?.direct
+      && checkoutContext.value?.quote_fingerprint
+    )
+  }
+
+  return items.value.length > 0
 })
 
 onLoad((query) => {
+  directMode.value = query?.mode === 'direct'
+
+  if (directMode.value) {
+    const product_id = String(query?.product_id || '')
+    const sku_id = String(query?.sku_id || '')
+    const store_id = String(query?.store_id || '')
+    const quantity = Number(query?.quantity)
+
+    const validId = value => /^[1-9][0-9]{0,18}$/.test(value)
+
+    if (![product_id, sku_id, store_id].every(validId)
+        || !Number.isInteger(quantity)
+        || quantity < 1 || quantity > 1000) {
+      directInvalid.value = true
+    } else {
+      directRequest.value = {
+        product_id,
+        sku_id,
+        store_id,
+        quantity,
+      }
+    }
+  }
   const raw = query?.item_ids == null ? '' : String(query.item_ids)
   itemIds.value = raw
     .split(',')
@@ -287,9 +334,7 @@ function maskPhone(value) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function readSelectedAddress() {
@@ -305,6 +350,74 @@ function readSelectedAddress() {
   }
 }
 
+function persistSelectedAddress(item) {
+  selectedAddress.value = item || null
+  try {
+    if (!item) {
+      if (typeof uni.removeStorageSync === 'function') uni.removeStorageSync('consumer_selected_address')
+      return
+    }
+    if (typeof uni.setStorageSync === 'function') uni.setStorageSync('consumer_selected_address', item)
+  } catch {
+    /* keep in-memory selection even if storage write fails */
+  }
+}
+
+async function restoreAddressFromList() {
+  const result = await consumerApi.addresses.list({ page: 1, page_size: 20 })
+  const items = Array.isArray(result?.items) ? result.items : []
+  const chosen = items.find((row) => row && row.is_default && row.id != null)
+    || items.find((row) => row && row.id != null)
+    || null
+  persistSelectedAddress(chosen)
+  return chosen
+}
+
+function isMissingRecord(err) {
+  return err?.status === 404 || err?.code === 'NOT_FOUND'
+}
+
+function moneyLabel(amount) {
+  const raw = String(amount ?? '').trim()
+  if (!/^(0|[1-9][0-9]{0,11})\.[0-9]{2}$/.test(raw)) return '¥ —'
+  return `¥ ${raw}`
+}
+
+async function cartPreviewWithoutAddress() {
+  const cart = await consumerApi.cart.get({ page: 1, page_size: 50 })
+  const rows = Array.isArray(cart?.items) ? cart.items.filter((row) => row && row.selected && row.available !== false) : []
+  let cents = 0
+  const items = rows.map((row) => {
+    const price = String(row.price || '')
+    const matched = price.match(/^(0|[1-9][0-9]{0,11})\.([0-9]{2})$/)
+    const qty = Number(row.quantity) || 0
+    if (matched && qty > 0) cents += (Number(matched[1]) * 100 + Number(matched[2])) * qty
+    return {
+      id: String(row.id || ''),
+      product_id: row.product_id == null ? '' : String(row.product_id),
+      name: typeof row.name === 'string' ? row.name : '',
+      spec_label: typeof row.spec_label === 'string' ? row.spec_label : '',
+      cover_url: typeof row.cover_url === 'string' ? row.cover_url : '',
+      display_price: moneyLabel(row.price),
+      quantity: row.quantity,
+      sku_id: row.sku_id == null ? '' : String(row.sku_id),
+    }
+  })
+  const goods = `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`
+  return {
+    preview: false,
+    items,
+    summary: {
+      display_total: items.length ? moneyLabel(goods) : '¥ —',
+      display_shipping: items.length ? '¥ 0.00' : '待核验',
+      display_voucher: '请选择',
+      goods_amount: goods,
+      payable_amount: items.length ? goods : null,
+    },
+    delivery: { label: items.length ? '快递配送' : '待确认', note: '提交订单前需选择收货地址' },
+  }
+}
+
 function checkoutErrorMessage(err) {
   if (err?.status === 401) return err?.message || '登录状态已失效，请重新登录。'
   if (err?.status === 403) return err?.message || '当前账号没有访问权限。'
@@ -315,11 +428,117 @@ function checkoutErrorMessage(err) {
   return err?.message || '暂时无法核验结算信息。'
 }
 
+async function loadDirectPreview() {
+  if (directInvalid.value || !directRequest.value) {
+    throw new Error('立即购买参数无效，请返回商品详情重新选择')
+  }
+
+  if (!getConsumerToken()) {
+    throw new Error('请先登录后再结算')
+  }
+
+  selectedVoucher.value = null
+
+  if (!address.value?.id) {
+    await restoreAddressFromList()
+  }
+
+  if (!address.value?.id) {
+    preview.value = {
+      items: [],
+      summary: {
+        display_total: '待核验',
+        display_shipping: '待核验',
+        display_voucher: '待核验',
+      },
+      delivery: {
+        label: '请选择收货地址',
+      },
+    }
+    return
+  }
+
+  const request = {
+    ...directRequest.value,
+    address_id: String(address.value.id),
+  }
+
+  const result = await consumerApi.orders.directPreview(request)
+  const quote = result?.quote
+  const line = quote?.items?.[0]
+
+  if (result?.mode !== 'direct'
+      || String(result.product_id) !== request.product_id
+      || String(result.store_id) !== request.store_id
+      || String(result.address_id) !== request.address_id
+      || !Array.isArray(quote?.items)
+      || quote.items.length !== 1
+      || String(line?.sku_id) !== request.sku_id
+      || Number(line?.quantity) !== request.quantity
+      || !quote.quote_fingerprint
+      || !quote.confirmation_token
+      || !result.merchant_id
+      || String(quote.merchant_id) !== String(result.merchant_id)
+      || String(quote.store_id) !== request.store_id
+      || String(quote.address_id) !== request.address_id
+      || !/^[0-9]+[.][0-9]{2}$/.test(String(quote.merchandise_subtotal))) {
+    throw new Error('立即购买报价数据核验失败')
+  }
+
+  const payload = {
+    merchant_id: String(result.merchant_id),
+    store_id: request.store_id,
+    address_id: request.address_id,
+    items: [{
+      sku_id: request.sku_id,
+      quantity: request.quantity,
+    }],
+  }
+
+  checkoutContext.value = {
+    direct: true,
+    payload,
+    quote_fingerprint: quote.quote_fingerprint,
+    confirmation_token: quote.confirmation_token,
+  }
+
+  preview.value = {
+    preview: false,
+    items: [{
+      id: request.sku_id,
+      product_id: request.product_id,
+      sku_id: request.sku_id,
+      name: line.product_name,
+      spec_label: line.spec_label,
+      cover_url: `/api/app/v1/products/${request.product_id}/cover`,
+      display_price: moneyLabel(line.unit_price),
+      quantity: request.quantity,
+    }],
+    summary: {
+      display_total: '待核验',
+      display_shipping: '待核验',
+      display_voucher: '待核验',
+      goods_amount: quote.merchandise_subtotal,
+    },
+    delivery: {
+      label: '待确认',
+    },
+  }
+}
+
 async function loadPreview() {
   loading.value = true
   error.value = ''
   checkoutContext.value = null
   try {
+    if (directMode.value) {
+      if (!hasRealConsumerApi()) {
+        throw new Error('立即购买服务暂不可用')
+      }
+      await loadDirectPreview()
+      return
+    }
+
     if (hasRealConsumerApi()) {
       if (!getConsumerToken()) {
         preview.value = null
@@ -328,10 +547,22 @@ async function loadPreview() {
       }
       readSelectedAddress()
       if (!address.value?.id) {
-        preview.value = { items: [], summary: { display_total: '¥ —' }, preview: false }
+        await restoreAddressFromList()
+      }
+      if (!address.value?.id) {
+        preview.value = await cartPreviewWithoutAddress()
         return
       }
-      const raw = await consumerApi.cart.checkoutPreview({ address_id: String(address.value.id) })
+      let raw
+      try {
+        raw = await consumerApi.cart.checkoutPreview({ address_id: String(address.value.id) })
+      } catch (previewErr) {
+        if (!isMissingRecord(previewErr)) throw previewErr
+        persistSelectedAddress(null)
+        await restoreAddressFromList()
+        if (!address.value?.id) throw previewErr
+        raw = await consumerApi.cart.checkoutPreview({ address_id: String(address.value.id) })
+      }
       const adapted = adaptCheckoutPreview(raw)
       if (!adapted?.items) throw new Error('结算预览响应格式无法识别。')
       preview.value = adapted
@@ -373,6 +604,10 @@ function openDelivery() {
 }
 
 function openVoucher() {
+  if (directMode.value) {
+    toast('立即购买的消费券抵扣暂未接入')
+    return
+  }
   const ids = itemIds.value.join(',')
   const address = address.value?.id ? `&address_id=${encodeURIComponent(address.value.id)}` : ''
   const selected = selectedVoucher.value?.selection
@@ -380,7 +615,7 @@ function openVoucher() {
     : ''
   uni.navigateTo({
     url: `/pages/order-voucher/index?item_ids=${encodeURIComponent(ids)}${address}${selected}`,
-    fail: () => toast('代金券选择页尚未接通'),
+    fail: () => toast('消费券选择页尚未接通'),
   })
 }
 
@@ -409,7 +644,92 @@ function draftIdempotencyKey() {
   }
 }
 
+async function completeTestPayment(draft) {
+  if (draft?.can_pay !== true || !draft?.public_id) {
+    return null
+  }
+
+  try {
+    await consumerApi.payments.selectMethod({
+      order_public_id: draft.public_id,
+      method: 'local_test',
+    })
+
+    return await consumerApi.payments.attempt({
+      order_public_id: draft.public_id,
+      idempotency_key: `pay_${draft.public_id}`,
+      method: 'local_test',
+    })
+  } catch (err) {
+    toast(err?.message || '测试支付未完成，订单已创建')
+    return null
+  }
+}
+
+async function submitDirectOrder() {
+  if (directCreatedOrder.value) {
+    uni.redirectTo({
+      url: `/pages/order/index?id=${encodeURIComponent(directCreatedOrder.value)}`,
+    })
+    return
+  }
+
+  const context = checkoutContext.value
+
+  if (!context?.direct || !context.payload) {
+    throw new Error('立即购买报价已失效，请重试')
+  }
+
+  if (String(address.value?.id) !== context.payload.address_id) {
+    throw new Error('收货地址已变更，请重新核验报价')
+  }
+
+  const fingerprint = JSON.stringify(context.payload)
+
+  if (!directDraftKey.value) {
+    directDraftContext.value = fingerprint
+    directDraftKey.value = 'direct-' + Date.now().toString(36)
+      + '-' + Math.random().toString(36).slice(2, 14)
+  }
+
+  if (directDraftContext.value !== fingerprint) {
+    throw new Error('购买信息已变化，请返回重新确认')
+  }
+
+  const draft = await consumerApi.orders.createDraft({
+    ...context.payload,
+    quote_fingerprint: context.quote_fingerprint,
+    confirmation_token: context.confirmation_token,
+    idempotency_key: directDraftKey.value,
+  })
+
+  if (!draft?.public_id) {
+    throw new Error('订单创建结果待确认，请勿重复购买')
+  }
+
+  directCreatedOrder.value = String(draft.public_id)
+
+  const payResult = await completeTestPayment(draft)
+
+  toast(
+    payResult?.payment_state === 'verified_paid'
+      ? '测试支付成功'
+      : '订单已创建',
+  )
+
+  uni.redirectTo({
+    url: `/pages/order/index?id=${encodeURIComponent(draft.public_id)}`,
+    fail: () => uni.navigateTo({
+      url: '/pages/orders/index'
+    }),
+  })
+}
+
 async function submitOrderReal() {
+  if (directMode.value) {
+    await submitDirectOrder()
+    return
+  }
   const addrId = String(address.value.id)
   const snapshotToken = checkoutContext.value?.snapshot_token
   if (!snapshotToken) throw new Error('结算快照已失效，请重试')
@@ -452,22 +772,35 @@ async function submitOrderReal() {
     idempotency_key: draftIdempotencyKey(),
   })
 
-  if (draft?.can_pay === true) {
-    toast('订单尚未开放支付')
+  if (!draft?.public_id) {
+    toast(draft?.note || '下单失败')
     return
   }
-  const msg = draft?.preview
-    ? (draft.note || '演示草稿已记录，不可支付')
-    : (draft?.public_id
-      ? '订单草稿已提交，尚不可支付'
-      : '订单草稿已受理，尚不可支付')
-  toast(msg)
+
+  const payResult = await completeTestPayment(draft)
+
+  try {
+    await consumerApi.cart.removeSelected()
+  } catch { /* order already exists; cart cleanup is best-effort */ }
+  toast(
+    payResult?.payment_state === 'verified_paid'
+      ? `支付成功，实付 ${payResult.payable_amount || ''}`
+      : (draft.can_pay ? '订单已创建' : '订单已创建，支付通道未开放'),
+  )
+  try {
+    if (typeof uni.removeStorageSync === 'function') uni.removeStorageSync(DRAFT_IDEMPOTENCY_KEY)
+  } catch { /* keep going even if storage cleanup fails */ }
+  uni.redirectTo({
+    url: `/pages/order/index?id=${encodeURIComponent(draft.public_id)}`,
+    fail: () => uni.navigateTo({ url: '/pages/orders/index' }),
+  })
 }
 
 async function submitOrder() {
   if (submitting.value || !canAttemptSubmit.value) return
   if (!address.value) {
     toast('请先选择收货地址')
+    goAddresses()
     return
   }
 
@@ -502,7 +835,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

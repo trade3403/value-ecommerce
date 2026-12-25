@@ -116,13 +116,16 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
+import { customerDistanceLabel } from '../utils/display-labels.js'
 
 const DEFAULT_CATEGORIES = [
   { id: 'all', label: '全部', icon: 'cutlery' },
@@ -174,9 +177,7 @@ function categoryIcon(cat) {
 }
 
 function resolveMedia(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 async function fetchPage(nextPage, { append = false } = {}) {
@@ -202,7 +203,11 @@ async function fetchPage(nextPage, { append = false } = {}) {
     if (data.banner && typeof data.banner === 'object') {
       banner.value = data.banner
     }
-    stores.value = append ? stores.value.concat(data.items) : data.items
+    const mapped = data.items.map((item) => ({
+      ...item,
+      distance_label: customerDistanceLabel(item.distance_label, item.distance_authorized === true),
+    }))
+    stores.value = append ? stores.value.concat(mapped) : mapped
     page.value = Number(data.page) || nextPage
     truncated.value = Boolean(data.truncated) || (Number(data.total) || 0) > stores.value.length
     previewNote.value = data.preview ? (data.note || '') : ''
@@ -269,7 +274,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

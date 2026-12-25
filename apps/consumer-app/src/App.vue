@@ -1,12 +1,19 @@
 <script>
-import { getConsumerToken, setConsumerToken } from './api/client.js'
+import { clearConsumerToken, getConsumerToken, setConsumerToken } from './api/client.js'
+import { hasRealConsumerApi } from './utils/consumer-api-mode.js'
+
+const DEMO_TOKEN = 'a'.repeat(64)
 
 export default {
   onLaunch() {
-    // 客户演示：线上静态站 PHP API 未部署时，预置演示会话，便于地址/安全等页直接有数据。
-    // 真实 API 上线后若会话无效会 401 清凭据并要求正式登录，不伪造成功。
+    // 仅无真实 API 的静态演示预置会话。真实目录环境不得写入演示凭据，
+    // 否则未登录浏览商品会带上无效 Bearer，收藏接口 401 后弹出“登录状态已失效”。
     try {
-      if (!getConsumerToken()) setConsumerToken('a'.repeat(64))
+      if (hasRealConsumerApi()) {
+        if (getConsumerToken() === DEMO_TOKEN) clearConsumerToken()
+        return
+      }
+      if (!getConsumerToken()) setConsumerToken(DEMO_TOKEN)
     } catch {
       /* ignore storage failures */
     }

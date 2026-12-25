@@ -38,6 +38,6 @@ export function Dashboard({token,permissions,onNavigate,onExpired}){
   <Row gutter={[12,12]} className="section-grid"><Col xs={24}><Card title="功能工作台" extra={<Space wrap><Tag color="blue">已接入只读 {connected}</Tag><Tag>待开发 {pending}</Tag></Space>}>
    <p className="muted">直接进入已授权的真实业务列表。待开发功能保留说明，不提供虚假的操作结果。</p>
    <Row gutter={[12,12]}>{groups.map(group=><Col xs={24} sm={12} xl={8} key={group.key}><Card size="small" title={group.label} className="dashboard-group">{group.children.map(c=><div className="status-row" key={c.key}><span>{c.label}</span>{c.status==='read'?<Button size="small" type="link" aria-label={'进入'+c.label} onClick={()=>onNavigate(c.key)}>进入</Button>:<Tag>{c.status==='pending'?'待开发':'未授权'}</Tag>}</div>)}</Card></Col>)}</Row>
-  </Card></Col><Col xs={24}><Alert type="info" showIcon message="营业额、收益及交易趋势待正式口径确认" description="实际消费额、支付成功额、毛利、贡献值新增、券释放核销及时间趋势尚未接入已核验的统计接口，不显示演示值。订单记录不代表已支付订单，草稿不代表已执行。"/></Col></Row>
+  </Card></Col><Col xs={24}><Alert type="info" showIcon message="营业额、收益及交易趋势待正式口径确认" description="实际消费额、支付成功额、毛利、消费值新增、券释放核销及时间趋势尚未接入已核验的统计接口，不显示演示值。订单记录不代表已支付订单，草稿不代表已执行。"/></Col></Row>
  </div>;
 }

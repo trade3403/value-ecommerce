@@ -2,7 +2,7 @@
   <AppPageLayout class="sc-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="店铺分类"
+        title="商品分类"
         :back-icon="icon('back')"
         fallback-tab="/pages/store/index"
         :manual-back="Boolean(storeId)"
@@ -22,7 +22,7 @@
 
     <view class="sc-stage">
       <view v-if="bootLoading && !parents.length && !fatalError && !emptyState" class="sc-boot">
-        正在加载店铺分类…
+        正在加载商品分类…
       </view>
 
       <AppListState
@@ -85,31 +85,41 @@
               <image class="sc-right-chevron" :src="icon('chevron')" mode="aspectFit" aria-hidden="true" />
             </HomeButton>
 
-            <view v-if="children.length" class="sc-grid">
-              <HomeButton
+            <view v-if="children.length">
+              <view
                 v-for="child in children"
                 :key="child.id"
-                class="sc-tile"
-                :aria-label="child.name"
-                @click="openChild(child)"
+                class="sc-group"
               >
-                <view class="sc-tile-icon">
-                  <image
-                    v-if="child.cover_url"
-                    class="sc-tile-img"
-                    :src="resolveMedia(child.cover_url)"
-                    mode="aspectFit"
-                  />
-                  <image
-                    v-else
-                    class="sc-tile-fallback"
-                    :src="icon('package')"
-                    mode="aspectFit"
-                    aria-hidden="true"
-                  />
+                <text v-if="child.children.length" class="sc-group-title">{{ child.name }}</text>
+                <view class="sc-grid">
+                  <HomeButton
+                    v-for="tile in tilesOf(child)"
+                    :key="tile.id"
+                    class="sc-tile"
+                    :aria-label="tile.name"
+                    @click="openChild(tile)"
+                  >
+                    <view class="sc-tile-icon">
+                      <image
+                        v-if="showCover(tile)"
+                        class="sc-tile-img"
+                        :src="resolveMedia(tile.cover_url)"
+                        mode="aspectFit"
+                        @error="markCoverFailed(tile.id)"
+                      />
+                      <image
+                        v-else
+                        class="sc-tile-fallback"
+                        :src="icon('package')"
+                        mode="aspectFit"
+                        aria-hidden="true"
+                      />
+                    </view>
+                    <text class="sc-tile-name">{{ tile.name }}</text>
+                  </HomeButton>
                 </view>
-                <text class="sc-tile-name">{{ child.name }}</text>
-              </HomeButton>
+              </view>
             </view>
 
             <AppListState
@@ -129,6 +139,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -136,7 +148,7 @@ import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 
 /** 按店铺隔离：一级选中、左右滚动位置 */
 const sessionCache = new Map()
@@ -154,6 +166,7 @@ const endLabel = ref('已显示当前分类')
 const allProducts = ref({ available: true, path: '', label: '全部商品', message: '' })
 const emptyState = ref(null)
 const lastPayload = ref(null)
+const failedCovers = ref({})
 const restoredOnce = ref(false)
 const forceEmpty = ref(false)
 const forceQueryFailed = ref(false)
@@ -185,10 +198,16 @@ function icon(name) {
 }
 
 function resolveMedia(url) {
-  const value = String(url || '').trim()
-  if (!value) return ''
-  if (/^https?:\/\//i.test(value) || value.startsWith('data:')) return value
-  return assetUrl(value.replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
+}
+
+function showCover(tile) {
+  return Boolean(tile?.cover_url) && !failedCovers.value[tile.id]
+}
+
+function markCoverFailed(id) {
+  if (!id) return
+  failedCovers.value = { ...failedCovers.value, [id]: true }
 }
 
 function cacheKey() {
@@ -238,28 +257,18 @@ function normalizeParent(item) {
   const id = item.id == null ? '' : String(item.id).trim()
   const name = typeof item.name === 'string' ? item.name.trim() : ''
   if (!id || !name) return null
-  const kids = Array.isArray(item.children)
-    ? item.children
-      .map((child) => {
-        if (!child || typeof child !== 'object') return null
-        const childId = child.id == null ? '' : String(child.id).trim()
-        const childName = typeof child.name === 'string' ? child.name.trim() : ''
-        if (!childId || !childName) return null
-        return {
-          id: childId,
-          name: childName,
-          cover_url: typeof child.cover_url === 'string' ? child.cover_url : '',
-          preview: Boolean(child.preview),
-        }
-      })
-      .filter(Boolean)
-    : []
+  const kids = Array.isArray(item.children) ? item.children.map(normalizeParent).filter(Boolean) : []
   return {
     id,
     name,
+    cover_url: typeof item.cover_url === 'string' ? item.cover_url : '',
     children: kids,
     preview: Boolean(item.preview),
   }
+}
+
+function tilesOf(child) {
+  return child?.children?.length ? child.children : [child]
 }
 
 function applyPayload(data) {
@@ -281,10 +290,11 @@ function applyPayload(data) {
     return
   }
   const items = Array.isArray(data?.items) ? data.items.map(normalizeParent).filter(Boolean) : []
+  failedCovers.value = {}
   parents.value = items
   if (!items.length) {
     emptyState.value = data?.empty || {
-      title: '暂无店铺分类',
+      title: '暂无商品分类',
       description: '可前往店铺查看全部商品',
       action_label: '查看全部商品',
     }
@@ -322,11 +332,11 @@ async function reloadAll() {
     lastPayload.value = {
       query_ok: false,
       preview: true,
-      note: '静态设计示例 · 非真实店铺分类',
+      note: '静态设计示例 · 非真实商品分类',
       error: {
         title: unauth ? '请先登录' : '分类加载失败',
         description: unauth
-          ? '登录后可查看店铺分类。'
+          ? '登录后可查看商品分类。'
           : (err?.message || '请检查网络后重新加载'),
         retryable: !unauth,
         code: unauth ? 'UNAUTHENTICATED' : 'QUERY_FAILED',
@@ -418,7 +428,7 @@ function goAccount() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function syncDebug() {

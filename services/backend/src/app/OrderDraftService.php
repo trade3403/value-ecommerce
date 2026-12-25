@@ -118,7 +118,7 @@ final class OrderDraftService
                 if (!hash_equals($quote['quote_fingerprint'],$confirmedQuote)) throw new DomainException('QUOTE_CHANGED');
             }
             $public=bin2hex(random_bytes(16));
-            self::q($db,"INSERT INTO orders(merchant_id,store_id,buyer_id,public_id,idempotency_key,request_hash,status,total_amount) VALUES (?,?,?,?,?,?,'draft',0)",[$merchant,$store,$buyer,$public,$key,$hash]);
+            self::q($db,"INSERT INTO orders(merchant_id,store_id,buyer_id,public_id,idempotency_key,request_hash,status,total_amount,currency_code) VALUES (?,?,?,?,?,?,'draft',0,'CNY')",[$merchant,$store,$buyer,$public,$key,$hash]);
             $order=(int)$db->lastInsertId();
             if ($address!==null) {
                 $delivery=$quote['delivery_address'];

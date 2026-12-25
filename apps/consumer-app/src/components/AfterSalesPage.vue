@@ -148,17 +148,54 @@
       </HomeButton>
     </view>
     </template>
-  </AppPageLayout>
+  
+<ConsumerChoiceDialog
+ :options="consumerChoiceOptions"
+ @choose="finishConsumerChoice"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerChoiceDialog from './ConsumerChoiceDialog.vue'
+import {shallowRef as choiceRef,onUnmounted as choiceUnmounted} from 'vue'
+import {onHide as choiceHide,onUnload as choiceUnload} from '@dcloudio/uni-app'
+
+const consumerChoiceOptions=choiceRef(null)
+
+function openConsumerChoice(options){
+ if(consumerChoiceOptions.value)return
+ consumerChoiceOptions.value=options
+}
+
+function finishConsumerChoice(result){
+ const current=consumerChoiceOptions.value
+ if(!current)return
+ consumerChoiceOptions.value=null
+
+ if(result.confirm){
+  current.success?.(result)
+ }
+}
+
+function closeConsumerChoice(){
+ consumerChoiceOptions.value=null
+}
+
+choiceHide(closeConsumerChoice)
+choiceUnload(closeConsumerChoice)
+choiceUnmounted(closeConsumerChoice)
+
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 
 const orderId = ref('')
 const loading = ref(false)
@@ -212,9 +249,8 @@ function formatPrice(value) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  if (typeof url === 'string' && url.startsWith('blob:')) return url
+  return catalogMediaUrl(url)
 }
 
 async function loadPreview() {
@@ -242,9 +278,9 @@ async function loadPreview() {
       item: line
         ? {
             id: String(lineId),
-            name: line.sku_name_snapshot || line.name || '商品',
-            spec_label: line.sku_code || '',
-            cover_url: '',
+            name: line.name || line.sku_name_snapshot || '商品',
+            spec_label: line.spec_label || line.sku_code || '',
+            cover_url: typeof line.cover_url === 'string' ? line.cover_url : '',
             quantity: line.quantity || 1,
             price: line.unit_price || line.line_amount || '',
           }
@@ -283,8 +319,14 @@ function openReasonPicker() {
     toast('问题原因列表暂不可用')
     return
   }
-  uni.showActionSheet({
-    itemList: list.map((item) => item.label),
+  openConsumerChoice({
+    kind: 'sheet',
+    title: '选择售后原因',
+    items: list.map(item => ({
+      id: item.id,
+      label: item.label
+    })),
+    selected: selectedReasonId.value,
     success: (res) => {
       const picked = list[res.tapIndex]
       if (picked) selectedReasonId.value = picked.id
@@ -444,7 +486,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

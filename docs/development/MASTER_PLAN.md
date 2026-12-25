@@ -1,5 +1,83 @@
 # 价值电商研发总计划
 
+## 2026-12-22 个人资料可上传头像（未提交，待 CI）
+消费者资料页可上传并显示头像。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 商品详情不再全部显示苹果样例（未提交，待 CI）
+消费者商品详情按真实商品编号打开。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 商城列表可加入购物车（未提交，待 CI）
+消费者可从商城、搜索和首页把商品加入购物车。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 刚登录后不再误报登录失效（未提交，待 CI）
+消费者登录成功后不再误留失效弹窗。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 首页快捷入口回到五项（未提交，待 CI）
+消费者首页轮播下改回五项快捷入口。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 商品审核入口提前（未提交，待 CI）
+平台后台商品审核可从侧栏、商品列表和仪表盘直接进入。详见 [admin-console STATUS](admin-console/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 评价闭环：发货后评价、待审、通过后公开（未提交，待 CI）
+消费者发货后可评价，提交后待审核，平台通过后商品页公开。详见 [consumer-app STATUS](consumer-app/STATUS.md)、[admin-console STATUS](admin-console/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 首页分类不再滤成空列表（未提交，待 CI）
+消费者首页热门推荐已按平台分类编号取下级商品。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 商城分类、评价、店铺封面和未登录提示（未提交，待 CI）
+消费者商城按分类编号取下级商品，评价可打开，店铺首页显示已有封面，未登录进入登录页。详见 [consumer-app STATUS](consumer-app/STATUS.md)。测试商品资料仍待授权目录。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 商品编辑去掉无前台用途的扩展字段（未提交，待 CI）
+总后台和商家编辑页去掉货号、条码、搜索关键词、生产商和产地。保障和参数仍保留。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 商品只使用商品分类（未提交，待 CI）
+按用户确认，商家不再使用商家分类。商品保存、后台维护和商城/店铺浏览都只用商品分类。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)、[backend STATUS](backend/STATUS.md)、[consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-22 刷新后保持登录（未提交，待 CI）
+三个后台和消费者端刷新后会恢复仍有效的登录。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)、[provider-workbench STATUS](provider-workbench/STATUS.md)、[consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 商城分类改读总后台平台分类（未提交，待 CI）
+消费者分类页改为显示总后台维护的平台分类，不再显示测试店铺分类。详见 [consumer-app STATUS](consumer-app/STATUS.md)、[backend STATUS](backend/STATUS.md)、[admin-console STATUS](admin-console/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 商品图片不显示（未提交，待 CI）
+消费者订单列表原先不返回商品封面，部分页面又把接口图片地址拼错。现已有图片的商品可以显示封面。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 订单详情订单编号（未提交，待 CI）
+消费者订单详情的订单编号改为单独一行，复制按钮不再挤在编号旁边。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 商品管理列表和添加页（未提交，待 CI）
+总后台和商家工作台的商品列表、新增/编辑页已按参考页改成常用列表和分区表单。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 新增地址保存提示（未提交，待 CI）
+新增收货地址在电话不合格时改为明确提示。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI。
+
+## 2026-12-21 确认订单备注弹层（未提交，待 CI）
+确认订单备注弹层已按消费者红色样式收成底部卡片。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 消费者下单和本地测试支付（未提交，待 CI）
+消费者确认订单、提交订单和本地测试支付已在 mall.test 走通。详见 [consumer-app STATUS](consumer-app/STATUS.md)、[backend STATUS](backend/STATUS.md)。正式第三方支付以后再接。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 商品分类页改成树形维护（未提交，待 CI）
+总后台商品分类页改为常见商城后台的树形维护：添加分类、添加子分类、编辑、删除。详见 [admin-console STATUS](admin-console/STATUS.md)、[backend STATUS](backend/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 购物车图片、合计和门店名（未提交，待 CI）
+消费者购物车已显示商品图、真实门店名和已选商品合计。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 商品图片按位置直接上传（未提交，待 CI）
+商家工作台和平台后台新增商品改为在主图、轮播图、详情图、规格图各自位置直接上传。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 分类改由总后台增减（未提交，待 CI）
+分类改为总后台维护，商家只能选择。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 商城商品卡购物车图标（未提交，待 CI）
+商城列表加购按钮已改回购物车图标。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 上架商品图片显示（未提交，待 CI）
+消费者 H5 已能读取已发布商品的主图、轮播和详情图。`600122` 在 mall.test 详情和商城列表可显示商家上传图。详见 [consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
+## 2026-12-21 平台商品审核操作简化（未提交，待 CI）
+商家提交后的平台审核收成核对资料、通过或拒绝、再上架到前台。详见 [admin-console STATUS](admin-console/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+
 ## 2026-12-14 当前交付基准
 当前总计划以 [V1.1交付路线](RELEASE_ROADMAP_V1.1.md) 为准；历史批次与验收记录保留。
 

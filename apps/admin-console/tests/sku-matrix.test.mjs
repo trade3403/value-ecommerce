@@ -18,7 +18,11 @@ test('selected batch exact prices and physical values, no unsupported inventory'
  let f=generateSkuMatrix(form());let r=applySkuBatch(f,[0,5],'price','999999999999.99');
  assert.equal(r.skus[0].price,'999999999999.99');assert.equal(r.skus[1].price,'');assert.equal(r.skus[5].price,'999999999999.99');
  r=applySkuBatch(r,[1],'weight_grams','0');assert.equal(r.skus[1].detail.weight_grams,'0');
- for(const v of ['1','1e2','-1.00'])assert.throws(()=>applySkuBatch(f,[0],'price',v));
+ for(const [v,w] of [['1','1.00'],['1.5','1.50'],['1.99','1.99']]){
+  assert.equal(applySkuBatch(f,[0],'price',v).skus[0].price,w);
+  assert.equal(applySkuBatch(f,[0],'list_price',v).skus[0].list_price,w);
+ }
+ for(const v of ['1e2','-1.00','1.001','abc','1000000000000.00'])assert.throws(()=>applySkuBatch(f,[0],'price',v));
  assert.throws(()=>applySkuBatch(f,[0],'inventory','1'));assert.throws(()=>applySkuBatch(f,[0],'weight_grams','4294967296'));
  assert.throws(()=>applySkuBatch(f,[0,0],'price','1.00'));
 });

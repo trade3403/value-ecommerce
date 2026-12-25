@@ -22,13 +22,13 @@
         <view class="empty-state"><HomeIcon name="video"/><text>视频服务尚未接入</text><text class="muted">正式视频与商品关联数据接入后会显示在这里。</text></view>
       </template>
       <template v-else-if="mode === 'tasks'">
-        <view class="task-hero"><text class="hero-title">每日任务</text><text>完成任务获得贡献值</text><text class="muted">任务和奖励状态以服务端核验为准</text></view>
+        <view class="task-hero"><text class="hero-title">每日任务</text><text>完成任务获得消费值</text><text class="muted">任务和奖励状态以服务端核验为准</text></view>
         <view class="segmented"><HomeButton :class="{chosen: taskTab==='待完成'}" @click="taskTab='待完成'">待完成</HomeButton><HomeButton :class="{chosen: taskTab==='已完成'}" @click="taskTab='已完成'">已完成</HomeButton></view>
         <view v-for="(t,i) in taskList" :key="t" class="task-row"><view class="task-icon">{{ ['✓','▶','⌕','♡'][i] }}</view><view class="task-copy"><text class="pname">{{ t }}</text><text class="muted">{{ ['登录后完成每日签到','观看指定视频内容','浏览推荐商品页面','关注感兴趣的店铺'][i] }}</text></view><HomeButton class="red-button" @click="toast('任务服务尚未接入')">{{ taskTab==='待完成'?'去完成':'查看' }}</HomeButton></view>
       </template>
       <template v-else>
         <view class="profile"><view class="avatar"><HomeIcon name="user-white" /></view><view class="profile-copy"><text class="pname">{{ authLoggedIn ? '消费者账号已登录' : '登录后享受更多服务' }}</text><text>{{ authMessage }}</text></view><HomeButton class="outline" @click="authLoggedIn ? logout() : goAccount()">{{ authLoggedIn ? '退出登录' : '注册 / 登录' }}</HomeButton></view>
-        <view class="account-cards"><HomeButton @click="openAccountFeature('我的贡献值')"><HomeIcon name="coin" /><text>我的贡献值</text><text class="muted">服务尚未接入</text></HomeButton><HomeButton @click="openAccountFeature('可用代金券')"><HomeIcon name="ticket" /><text>可用代金券</text><text class="muted">服务尚未接入</text></HomeButton></view>
+        <view class="account-cards"><HomeButton @click="openAccountFeature('我的消费值')"><HomeIcon name="coin" /><text>我的消费值</text><text class="muted">服务尚未接入</text></HomeButton><HomeButton @click="openAccountFeature('可用消费券')"><HomeIcon name="ticket" /><text>可用消费券</text><text class="muted">服务尚未接入</text></HomeButton></view>
         <view class="panel"><view class="heading"><text>我的订单</text></view><view class="orders"><HomeButton class="orders-link" @click="goOrders"><HomeIcon name="bag" /><text>{{ authLoggedIn ? '查看本人订单' : '登录后查看本人订单' }}</text><HomeIcon name="next" /></HomeButton></view></view>
         <view class="panel"><HomeButton v-for="o in ['个人资料','设置','我的收藏','浏览记录','收货地址','客服中心','帮助与反馈']" :key="o" class="list-row" @click="openMineItem(o)"><text>{{ o }}</text><HomeIcon name="next" /></HomeButton></view>
       </template>
@@ -37,6 +37,8 @@
   </view>
 </template>
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppTabBar from './AppTabBar.vue'
@@ -125,7 +127,7 @@ function openMineItem(label){
   if(routes[label]){uni.navigateTo({url:routes[label]});return}
   toast(label+'服务尚未接入')
 }
-function toast(message){uni.showToast({title:message,icon:'none'})}
+function toast(message){showConsumerToast({title:message,icon:'none'})}
 onLoad((query)=>{if(query?.q) keyword.value=query.q})
 onShow(() => { if (props.mode === 'mine') refreshAuth();if(props.mode==='mall')refreshCatalog() })
 </script>

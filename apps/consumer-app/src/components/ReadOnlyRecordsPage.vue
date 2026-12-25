@@ -104,6 +104,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import AppGlobalState from './AppGlobalState.vue'
@@ -229,9 +231,9 @@ function labelOf(map, raw, fallback = '待确认') {
   const key = raw == null ? '' : String(raw).trim().toLowerCase()
   if (!key) return fallback
   if (map[key]) return map[key]
-  // 已是中文则原样展示
+  // 已是中文则原样展示；内部编码不给客户看
   if (/[\u4e00-\u9fff]/.test(String(raw))) return String(raw)
-  return String(raw)
+  return fallback
 }
 
 function statusTone(kind, raw) {
@@ -301,20 +303,20 @@ async function cancelInvoice(item) {
   try {
     const data = await consumerApi.invoices.cancel(item.rawId)
     if (!data?.record?.id || data.record.state !== 'cancelled') {
-      uni.showToast({ title: '取消未确认', icon: 'none' })
+      showConsumerToast({ title: '取消未确认', icon: 'none' })
       return
     }
-    uni.showToast({ title: '已取消申请', icon: 'none' })
+    showConsumerToast({ title: '已取消申请', icon: 'none' })
     await reload()
   } catch (err) {
     const status = Number(err?.status || 0)
     const code = err?.code || err?.data?.code || ''
     if (status === 503 || code === 'CAPABILITY_DISABLED') {
-      uni.showToast({ title: '取消能力尚未开放', icon: 'none' })
+      showConsumerToast({ title: '取消能力尚未开放', icon: 'none' })
     } else if (status === 409) {
-      uni.showToast({ title: '当前状态不可取消', icon: 'none' })
+      showConsumerToast({ title: '当前状态不可取消', icon: 'none' })
     } else {
-      uni.showToast({ title: err?.message || '取消失败', icon: 'none' })
+      showConsumerToast({ title: err?.message || '取消失败', icon: 'none' })
     }
   } finally {
     cancellingId.value = ''
@@ -328,21 +330,21 @@ async function refreshInvoiceDetail(item) {
     const data = await consumerApi.invoices.detail(item.rawId)
     const record = data?.record || data
     if (!record?.id) {
-      uni.showToast({ title: '详情未返回', icon: 'none' })
+      showConsumerToast({ title: '详情未返回', icon: 'none' })
       return
     }
     const mapped = mapInvoice(record)
     items.value = items.value.map((row) => (row.rawId === item.rawId ? mapped : row))
-    uni.showToast({ title: `状态：${mapped.status}`, icon: 'none' })
+    showConsumerToast({ title: `状态：${mapped.status}`, icon: 'none' })
   } catch (err) {
     const status = Number(err?.status || 0)
     const code = err?.code || err?.data?.code || ''
     if (status === 503 || code === 'CAPABILITY_DISABLED') {
-      uni.showToast({ title: '发票详情能力尚未开放', icon: 'none' })
+      showConsumerToast({ title: '发票详情能力尚未开放', icon: 'none' })
     } else if (status === 404) {
-      uni.showToast({ title: '申请不存在或无权查看', icon: 'none' })
+      showConsumerToast({ title: '申请不存在或无权查看', icon: 'none' })
     } else {
-      uni.showToast({ title: err?.message || '详情加载失败', icon: 'none' })
+      showConsumerToast({ title: err?.message || '详情加载失败', icon: 'none' })
     }
   } finally {
     refreshingId.value = ''
@@ -455,7 +457,7 @@ async function fetchPage(nextPage, { append = false } = {}) {
       items.value = []
       fatalError.value = mapApiError(err)
     } else {
-      uni.showToast({ title: mapApiError(err).description, icon: 'none' })
+      showConsumerToast({ title: mapApiError(err).description, icon: 'none' })
     }
   } finally {
     if (seq === requestSeq) {

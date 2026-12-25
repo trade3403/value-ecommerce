@@ -71,8 +71,8 @@
         kind="empty"
         title="暂无已发布视频"
         :description="hasRealConsumerApi()
-          ? `当前没有已发布且审核通过的视频。草稿、待审核与审核拒绝内容不会出现在正式列表。`
-          : `当前频道「${selectedLabel}」尚无正式媒资。封面、时长与商品关联将在发布接口开放后展示，不使用设计图样例冒充业务数据。`"
+          ? '当前暂无已发布视频。'
+          : `当前频道「${selectedLabel}」暂无视频。`"
       />
 
       <template v-else>
@@ -96,7 +96,7 @@
               <text class="video-meta-source">{{ item.source }}</text>
             </view>
 
-            <view class="video-product">
+            <view v-if="item.productId" class="video-product">
               <view class="video-product-thumb" aria-hidden="true">
                 <image
                   v-if="item.productThumb"
@@ -147,6 +147,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -154,7 +156,8 @@ import AppListState from './AppListState.vue'
 import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { reportVideoEvent } from '../utils/video-engagement.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { usePagedList } from '../composables/usePagedList.js'
 
@@ -199,13 +202,18 @@ const errorTitle = computed(() => (
 ))
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function resolveMedia(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  if (typeof url === 'string' &&
+      /^\/api\/app\/v1\/videos\/[1-9][0-9]{0,19}\/cover$/.test(url)) {
+    // #ifdef H5
+    return url
+    // #endif
+  }
+
+  return catalogMediaUrl(url)
 }
 
 function formatDuration(value) {
@@ -247,9 +255,10 @@ function normalizeVideo(item) {
     ? item.source.trim()
     : (product.source
       ? (product.source.startsWith('来自') ? product.source : `来自${product.source}`)
-      : '来源待接口提供')
+      : '已发布视频')
   return {
     id,
+    versionId: String(item.version_id || ''),
     title,
     source,
     coverUrl: item.cover_url || item.poster_url || item.thumbnail_url || '',
@@ -313,9 +322,7 @@ async function fetchPage({ page, pageSize }) {
     ? await Promise.all(raw.map((item) => attachPublishedProducts(item)))
     : raw
   previewNote.value = hasRealConsumerApi()
-    ? (selected.value !== 'recommend'
-      ? '频道筛选尚未交付，当前展示全部已发布视频。封面未提供时使用占位。播放仍待 CDN 签名。'
-      : '列表来自已发布审核视频。封面未提供时使用占位。播放仍待 CDN 签名。')
+    ? ''
     : (result?.preview ? (result.note || '') : '')
   return {
     ...result,
@@ -367,6 +374,13 @@ function openProduct(item) {
     toast('关联商品尚未接入')
     return
   }
+  void reportVideoEvent(
+    item.id,
+    item.versionId,
+    'product_click',
+    id
+  )
+
   uni.navigateTo({ url: `/pages/detail/index?id=${encodeURIComponent(id)}` })
 }
 

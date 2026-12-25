@@ -1,4 +1,4 @@
-/* B12-03 店铺分类：750 设计基准；导航+全部商品固定；左右独立滚动 */
+/* B12-03 商品分类：750 设计基准；导航+全部商品固定；左右独立滚动 */
 
 .sc-page {
   --or: calc(min(100vw, 600px) / 750);
@@ -199,6 +199,19 @@
   width: calc(var(--or) * 22);
   height: calc(var(--or) * 22);
   display: block;
+}
+
+.sc-group + .sc-group {
+  margin-top: calc(var(--or) * 12);
+}
+
+.sc-group-title {
+  display: block;
+  margin: 0 0 calc(var(--or) * 18);
+  font-size: calc(var(--or) * 30);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sc-ink);
 }
 
 .sc-grid {

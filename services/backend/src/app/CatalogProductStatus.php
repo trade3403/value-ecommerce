@@ -23,7 +23,7 @@ final class CatalogProductStatus
         if(!$m)self::fail('NOT_FOUND');
         $p=self::q($db,'SELECT * FROM products WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$product])->fetch(PDO::FETCH_ASSOC);
         if(!$p)self::fail('NOT_FOUND');
-        $category=self::q($db,'SELECT * FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$p['category_id']])->fetch(PDO::FETCH_ASSOC);
+        $category=$p['category_id']===null||$p['category_id']===''?null:self::q($db,'SELECT * FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$p['category_id']])->fetch(PDO::FETCH_ASSOC);
         $skus=self::q($db,'SELECT * FROM product_skus WHERE merchant_id=? AND product_id=? ORDER BY id LIMIT 101 FOR UPDATE',[$merchant,$product])->fetchAll(PDO::FETCH_ASSOC);
         if(count($skus)>100)self::fail('PREFILL_INCOMPLETE');
         $sellable=false;
@@ -49,8 +49,8 @@ final class CatalogProductStatus
             $content[$table]=$rows;
         }
         $link=$content['product_catalog_links'][0]??[];
-        if(isset($link['brand_id'])){
-            $content['brand']=self::q($db,'SELECT * FROM catalog_brands WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$link['brand_id']])->fetch(PDO::FETCH_ASSOC);
+        if(isset($link['platform_brand_id'])){
+            $content['brand']=self::q($db,'SELECT * FROM platform_catalog_brands WHERE id=? FOR UPDATE',[$link['platform_brand_id']])->fetch(PDO::FETCH_ASSOC);
         }
         $categoryId=$link['platform_category_id']??null;
         $chain=[];
@@ -62,7 +62,7 @@ final class CatalogProductStatus
         }
         $content['platform_categories']=$chain;
         $hash=hash('sha256',json_encode($content,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
-        return ['fingerprint'=>$hash,'status'=>(int)$p['status'],'review_status'=>$p['review_status'],'published_at'=>$p['published_at'],'archived'=>$p['archived_at']!==null,'ordinary_sale'=>$p['presale_starts_at']===null&&$p['presale_ends_at']===null,'merchant_admitted'=>$admitted,'category_visible'=>$category&&(int)$category['visibility']===1,'stock_available'=>$sellable];
+        return ['fingerprint'=>$hash,'status'=>(int)$p['status'],'review_status'=>$p['review_status'],'published_at'=>$p['published_at'],'archived'=>$p['archived_at']!==null,'ordinary_sale'=>$p['presale_starts_at']===null&&$p['presale_ends_at']===null,'merchant_admitted'=>$admitted,'category_visible'=>true,'stock_available'=>$sellable];
     }
     public static function transition(PDO $db,string $sessionHash,string $merchant,string $product,string $action,string $expected,string $key,?callable $authorize=null): array
     {

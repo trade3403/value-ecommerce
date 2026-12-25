@@ -1,7 +1,7 @@
 <template>
-  <AppPageLayout class="mine-page" show-tab-bar tab-current="mine">
-    <template #nav>
+  <AppPageLayout class="mine-page" :class="{ 'mine-guest': !authLoggedIn }" show-tab-bar tab-current="mine">
     <view class="mine-hero">
+      <image class="mine-hero-bg" :src="assetUrl('static/mine-v2/header.svg')" mode="scaleToFill" aria-hidden="true" />
       <view class="mine-top">
         <view class="mine-brand">
           <image
@@ -17,10 +17,14 @@
         </view>
         <view class="mine-top-actions">
           <HomeButton class="mine-icon-btn" aria-label="设置" @click="go('/pages/settings/index')">
-            <view class="mine-top-glyph"><HomeIcon name="settings-white" inherit-size /></view>
+            <view class="mine-top-glyph"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/settings-white.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
           </HomeButton>
           <HomeButton class="mine-icon-btn" aria-label="消息" @click="go('/pages/messages/index')">
-            <view class="mine-top-glyph"><HomeIcon name="bell-white" inherit-size /></view>
+            <view class="mine-top-glyph"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/bell-white.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
           </HomeButton>
         </view>
       </view>
@@ -40,35 +44,42 @@
         >
           立即登录
         </HomeButton>
-        <HomeButton v-else class="mine-login-btn" @click="logout">退出</HomeButton>
+        <HomeButton v-else class="mine-login-btn" @click="goProfileOrAccount">个人资料 ›</HomeButton>
       </view>
     </view>
-    </template>
 
     <view class="mine-main">
       <view class="mine-asset-card">
-        <HomeButton class="mine-asset-item" @click="openAccount('我的贡献值')">
-          <view class="mine-asset-icon"><HomeIcon name="coin" inherit-size /></view>
+        <HomeButton class="mine-asset-item" @click="openAccount('我的消费值')">
+          <image class="mine-asset-icon" :src="assetUrl('static/mine-v2/coins.png')" mode="aspectFit" aria-hidden="true" />
           <view class="mine-asset-copy">
-            <text class="mine-asset-label">我的贡献值</text>
-            <text class="mine-asset-value">{{ contributionLabel }}</text>
+            <text class="mine-asset-label">我的消费值</text>
+            <text class="mine-asset-value" :class="{ 'is-text': !/^[-0-9.,]+$/.test(contributionLabel) }">{{ authLoggedIn ? contributionLabel : '--' }}</text>
+            <text v-if="!authLoggedIn"
+              class="mine-guest-asset-hint">登录后查看</text>
           </view>
-          <view class="mine-asset-chevron"><HomeIcon name="next" inherit-size /></view>
+          <view class="mine-asset-chevron"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/next.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
         </HomeButton>
-        <HomeButton class="mine-asset-item" @click="openAccount('可用代金券')">
-          <view class="mine-asset-icon"><HomeIcon name="ticket" inherit-size /></view>
+        <HomeButton class="mine-asset-item" @click="openAccount('可用消费券')">
+          <image class="mine-asset-icon" :src="assetUrl('static/mine-v2/voucher.png')" mode="aspectFit" aria-hidden="true" />
           <view class="mine-asset-copy">
-            <text class="mine-asset-label">可用代金券</text>
-            <text class="mine-asset-value">{{ voucherLabel }}</text>
+            <text class="mine-asset-label">可用消费券</text>
+            <text class="mine-asset-value" :class="{ 'is-text': !/^[-0-9.,]+$/.test(voucherLabel) }">{{ authLoggedIn ? voucherLabel : '--' }}</text>
+            <text v-if="!authLoggedIn"
+              class="mine-guest-asset-hint">登录后查看</text>
           </view>
-          <view class="mine-asset-chevron"><HomeIcon name="next" inherit-size /></view>
+          <view class="mine-asset-chevron"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/next.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
         </HomeButton>
       </view>
 
       <view class="mine-order-card">
         <view class="mine-order-head">
           <text class="mine-order-title">我的订单</text>
-          <HomeButton class="mine-order-all" @click="goOrders">全部订单 ›</HomeButton>
+          <HomeButton class="mine-order-all" @click="goOrders()">全部订单 ›</HomeButton>
         </view>
         <view class="mine-order-grid">
           <HomeButton
@@ -77,29 +88,62 @@
             class="mine-order-item"
             @click="openOrderEntry(item)"
           >
-            <view class="mine-order-icon"><HomeIcon :name="item.icon" inherit-size /></view>
+            <view class="mine-order-icon"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/' + (item.label === '交易记录' ? 'transaction' : item.icon) + '.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
             <text class="mine-order-label">{{ item.label }}</text>
           </HomeButton>
         </view>
       </view>
 
-      <view class="mine-menu-card">
+      <view v-for="(group, index) in menuGroups" :key="index" class="mine-menu-card">
         <HomeButton
-          v-for="item in menu"
+          v-for="item in group"
           :key="item.label"
           class="mine-menu-row"
           @click="openMenu(item)"
         >
-          <view class="mine-menu-icon"><HomeIcon :name="item.icon" inherit-size /></view>
+          <view class="mine-menu-icon"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/' + (item.label === '交易记录' ? 'transaction' : item.icon) + '.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
           <text class="mine-menu-label">{{ item.label }}</text>
-          <view class="mine-menu-chevron"><HomeIcon name="next" inherit-size /></view>
+          <view class="mine-menu-chevron"><image class="mine-svg-icon"
+          :src="assetUrl('static/mine-icons-v3/next.svg')"
+          mode="aspectFit" aria-hidden="true" /></view>
+        </HomeButton>
+      </view>
+      <view v-if="authLoggedIn" class="mine-logout-card">
+        <HomeButton class="mine-logout-btn"
+          aria-label="退出登录"
+          @click="confirmMineLogout">
+          <image class="mine-logout-icon"
+            :src="assetUrl('static/mine-icons-v3/logout.svg')"
+            mode="aspectFit" aria-hidden="true" />
+          <text class="mine-logout-label">退出登录</text>
         </HomeButton>
       </view>
     </view>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -107,12 +151,14 @@ import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import { consumerApi } from '../api/consumer.js'
 import { clearConsumerToken, getConsumerToken, isConsumerApiConfigured } from '../api/client.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
+import { maskAccount } from '../utils/display-labels.js'
 
 const authLoggedIn = ref(false)
 const authMessage = ref('登录后享受更多服务 ›')
 const profileNickname = ref('')
-const profilePublicId = ref('')
+const profileLogin = ref('')
+const profileAvatarUrl = ref('')
 const contributionLabel = ref('查看')
 const voucherLabel = ref('查看')
 
@@ -137,17 +183,29 @@ const menu = [
   { label: '帮助与反馈', icon: 'help', path: '/pages/faq/index' },
 ]
 
+const menuGroups = computed(() => {
+  const groups = [[], [], []]
+  for (const item of menu) {
+    const index = ['我的收藏','浏览记录','收货地址'].includes(item.label) ? 0
+      : ['会员记录','发票申请','支付记录','交易记录'].includes(item.label) ? 1 : 2
+    groups[index].push(item)
+  }
+  groups[2].push({ label: '账户设置', icon: 'user', path: '/pages/settings/index' })
+  return groups.filter(group => group.length)
+})
+
 const displayName = computed(() => {
-  if (!authLoggedIn.value) return '待登录'
+  if (!authLoggedIn.value) return '您好，欢迎登录'
   if (profileNickname.value) return profileNickname.value
   return '消费者账号已登录'
 })
 const displayHint = computed(() => {
   if (!authLoggedIn.value) return authMessage.value
-  if (profilePublicId.value) return `账号编号：${profilePublicId.value}`
+  const masked = maskAccount(profileLogin.value)
+  if (masked) return `账号：${masked}`
   return authMessage.value
 })
-const avatarSrc = computed(() => assetUrl('static/mine/avatar-guest.png'))
+const avatarSrc = computed(() => catalogMediaUrl(profileAvatarUrl.value) || assetUrl('static/mine/avatar-guest.png'))
 
 function go(url) {
   uni.navigateTo({ url })
@@ -166,7 +224,8 @@ function goProfileOrAccount() {
 }
 
 function goOrders(status) {
-  const q = status ? `?status=${encodeURIComponent(status)}` : ''
+  const tab = typeof status === 'string' ? status.trim() : ''
+  const q = tab ? `?status=${encodeURIComponent(tab)}` : ''
   go(`/pages/orders/index${q}`)
 }
 
@@ -179,11 +238,11 @@ function openOrderEntry(item) {
 }
 
 function openAccount(label) {
-  if (label === '我的贡献值') {
+  if (label === '我的消费值') {
     go('/pages/contribution/index')
     return
   }
-  if (label === '可用代金券') {
+  if (label === '可用消费券') {
     go('/pages/coupons/index')
     return
   }
@@ -218,13 +277,10 @@ async function refreshAssets() {
     contributionLabel.value = err?.status === 404 ? '暂无账户' : '查看明细'
   }
   try {
-    // Formal path: technical account only. balance_units ≠ redeemable coupon count.
-    await consumerApi.vouchers.account()
-    const intents = await consumerApi.vouchers.intents({ page: 1, page_size: 1 })
-    const draftTotal = Number(intents?.total)
-    voucherLabel.value = Number.isFinite(draftTotal) && draftTotal > 0
-      ? `规划 ${draftTotal}`
-      : '暂无可兑付券'
+    const account = await consumerApi.vouchers.account()
+    const raw = account?.balance_units
+    const balance = raw == null || raw === '' ? '' : String(raw)
+    voucherLabel.value = balance === '' ? '暂无' : balance
   } catch (err) {
     const status = Number(err?.status || 0)
     voucherLabel.value = status === 503 || status === 404 ? '暂未开放' : '查看'
@@ -233,7 +289,8 @@ async function refreshAssets() {
 
 async function refreshAuth() {
   profileNickname.value = ''
-  profilePublicId.value = ''
+  profileLogin.value = ''
+  profileAvatarUrl.value = ''
   if (!getConsumerToken()) {
     authLoggedIn.value = false
     authMessage.value = isConsumerApiConfigured()
@@ -248,7 +305,8 @@ async function refreshAuth() {
       const profile = await consumerApi.profile.get()
       authLoggedIn.value = true
       profileNickname.value = profile?.nickname == null ? '' : String(profile.nickname)
-      profilePublicId.value = profile?.public_id == null ? '' : String(profile.public_id)
+      profileLogin.value = profile?.login == null ? '' : String(profile.login)
+      profileAvatarUrl.value = profile?.avatar_url == null ? '' : String(profile.avatar_url)
       authMessage.value = profileNickname.value
         ? '点击头像可编辑昵称'
         : '身份已由消费者服务确认'
@@ -268,6 +326,10 @@ async function refreshAuth() {
   }
 }
 
+function confirmMineLogout() {
+  showConsumerConfirm({ title: '退出登录', content: '确定退出当前账号？', confirmColor: '#C5221F', success: res => { if (res.confirm) logout() } })
+}
+
 async function logout() {
   try {
     await consumerApi.auth.logout()
@@ -276,6 +338,7 @@ async function logout() {
   } finally {
     clearConsumerToken()
     authLoggedIn.value = false
+    profileAvatarUrl.value = ''
     authMessage.value = '已退出登录'
     contributionLabel.value = '登录后查看'
     voucherLabel.value = '登录后查看'
@@ -283,7 +346,7 @@ async function logout() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onShow(refreshAuth)

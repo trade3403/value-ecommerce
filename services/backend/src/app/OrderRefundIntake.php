@@ -116,7 +116,21 @@ final class OrderRefundIntake
             }
             self::q($db,"UPDATE order_refund_requests SET state=?,reviewer_user_id=?,reviewed_at=UTC_TIMESTAMP(),updated_at=UTC_TIMESTAMP() WHERE merchant_id=? AND order_id=? AND id=?",[$decision,$actor,$merchant,$oid,$rid]);
             self::q($db,"INSERT INTO refund_request_events(merchant_id,order_id,refund_request_id,actor_user_id,event_key,event_kind,from_state,to_state,reason_code) VALUES(?,?,?,?,'review','review','submitted',?,?)",[$merchant,$oid,$rid,$actor,$decision,$reason]);
-            $db->commit();return ['refund_id'=>$rid,'state'=>$decision,'replayed'=>false];
+            $buyerId=(int)$o['buyer_id'];
+            $db->commit();
+            $out=['refund_id'=>$rid,'state'=>$decision,'replayed'=>false];
+            // V1.1 冲正时点：全额售后审核通过后冲正让利消费值（与资金通道解耦；本地支付无微信退款回调）。
+            if ($decision==='approved' && $kind==='full_order') {
+                try {
+                    require_once __DIR__.'/LocalCheckoutPayment.php';
+                    $out['engagement_reversal']=LocalCheckoutPayment::reversePaidOrderCredits(
+                        $db,$merchant,$buyerId,$actor,$public,'refund_approved'
+                    );
+                } catch (\Throwable) {
+                    $out['engagement_reversal']=['reversed'=>false];
+                }
+            }
+            return $out;
         } catch (\Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
     }
 

@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace app\consumer;
 
+require_once __DIR__ . '/ConsumerCapability.php';
+
 use app\ConsumerCatalogRead;
 use PDO;
 use think\Request;
@@ -16,17 +18,20 @@ final class ConsumerCatalogController
 
     public static function handle(Request $request,string $action): Response
     {
-        if(getenv('CONSUMER_CATALOG_ENABLED')!=='1') return self::error('CAPABILITY_DISABLED',503);
+        if(!ConsumerCapability::enabledUnlessOff('CONSUMER_CATALOG_ENABLED')) return self::error('CAPABILITY_DISABLED',503);
         try {
             $query=$request->get(false);
             if(!is_array($query)||trim((string)$request->getContent())!=='') return self::error('INVALID_REQUEST',422);
             if($action==='search' && (!isset($query['keyword']) || !is_string($query['keyword']) || trim($query['keyword'])==='')) {
                 return self::error('INVALID_REQUEST',422);
             }
-            $key=match($action){'detail','cover','store-detail'=>'id','merchant-detail'=>'merchant_public_id',default=>null};
+            $key=match($action){'detail','cover','category-image','store-detail'=>'id','merchant-detail'=>'merchant_public_id',default=>null};
             if($action==='reviews'){
                 if(array_key_exists('id',$query)) return self::error('INVALID_REQUEST',422);
                 $query['id']=$request->route('id');
+            } elseif($action==='media'){
+                if($query!==[]) return self::error('INVALID_REQUEST',422);
+                $query=['id'=>$request->route('id'),'media_id'=>$request->route('media_id')];
             } elseif($key!==null){
                 if($query!==[]) return self::error('INVALID_REQUEST',422);
                 $query=[$key=>$request->route($key)];
@@ -42,12 +47,15 @@ final class ConsumerCatalogController
             $db->beginTransaction();
             $data=match($action){
                 'cover'=>ConsumerCatalogRead::cover($db,$query),
+                'category-image'=>ConsumerCatalogRead::categoryImage($db,$query),
+                'media'=>ConsumerCatalogRead::media($db,$query),
                 'reviews'=>ConsumerCatalogRead::reviews($db,$query),
                 'list','detail','search'=>ConsumerCatalogRead::read($db,$query,$action==='detail'),
+                'categories'=>array_key_exists('merchant_public_id',$query)?ConsumerCatalogRead::directory($db,$query,'categories'):ConsumerCatalogRead::platformCategories($db,$query),
                 default=>ConsumerCatalogRead::directory($db,$query,$action),
             };
             $db->commit();
-            if($action==='cover') return Response::create($data['bytes'],'html',200)->header([
+            if($action==='cover'||$action==='media'||$action==='category-image') return Response::create($data['bytes'],'html',200)->header([
                 'Content-Type'=>$data['mime_type'],'Content-Length'=>(string)strlen($data['bytes']),
                 'Cache-Control'=>'no-store','X-Content-Type-Options'=>'nosniff',
                 'Content-Disposition'=>'inline','Cross-Origin-Resource-Policy'=>'same-origin',
@@ -70,5 +78,13 @@ final class ConsumerCatalogController
     private static function coverPath(array &$row): void
     {
         if(($row['cover_url']??null)!==null) $row['cover_url']='/api/app/v1/products/'.$row['id'].'/cover';
+        foreach(['gallery_images','detail_images'] as $field){
+            if(!isset($row[$field])||!is_array($row[$field])) continue;
+            $urls=[];
+            foreach($row[$field] as $url){
+                if(is_string($url)&&preg_match('/(?:\?|&)media_id=([1-9][0-9]{0,19})\z/',$url,$m)===1) $urls[]='/api/app/v1/products/'.$row['id'].'/media/'.$m[1];
+            }
+            $row[$field]=$urls;
+        }
     }
 }

@@ -1,5 +1,5 @@
 /**
- * 订单结算页代金券候选 UI 预览。
+ * 订单结算页消费券候选 UI 预览。
  * 可用/不可用、不可用原因、预计抵扣额均由本接口显式下发；
  * 面额 ≠ 抵扣额；不定义叠加/互斥/满减公式；preview=true 非正式可核销。
  */
@@ -41,7 +41,7 @@ export function buildOrderVoucherOptions({
       },
       can_confirm: false,
       confirm_label: '暂不可确认',
-      empty_title: '代金券服务暂不可用',
+      empty_title: '消费券服务暂不可用',
       empty_lines: [
         '当前无法核验可用券及抵扣金额',
         '请返回订单页，稍后重试',
@@ -52,7 +52,7 @@ export function buildOrderVoucherOptions({
         fingerprint: fingerprint(itemIds || []),
       },
       source: 'ui_fixture',
-      note: '订单代金券核验接口暂不可用（UI 预览态），禁止模拟抵扣成功。',
+      note: '订单消费券核验接口暂不可用（UI 预览态），禁止模拟抵扣成功。',
     }
   }
 
@@ -73,7 +73,7 @@ export function buildOrderVoucherOptions({
       estimated_discount: { amount: null, display: '待核验' },
       can_confirm: false,
       confirm_label: '暂不可确认',
-      empty_title: '无法核验本单代金券',
+      empty_title: '无法核验本单消费券',
       empty_lines: [
         error?.message || '结算商品上下文无效',
         '请返回订单页检查商品后重试',
@@ -95,7 +95,7 @@ export function buildOrderVoucherOptions({
       // 面额展示（非抵扣）
       face_display: '20',
       face_currency: '¥',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '适用条件：示例满200元',
       valid_until_label: '有效期以服务端为准',
       selectable: true,
@@ -109,7 +109,7 @@ export function buildOrderVoucherOptions({
       title: '指定商品券',
       face_display: '10',
       face_currency: '¥',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '适用条件：示例满100元',
       valid_until_label: '有效期以服务端为准',
       selectable: true,
@@ -125,7 +125,7 @@ export function buildOrderVoucherOptions({
       title: '指定商品券',
       face_display: '50',
       face_currency: '¥',
-      amount_label: '代金券',
+      amount_label: '消费券',
       condition_label: '',
       valid_until_label: '有效期以服务端为准',
       selectable: false,
@@ -175,6 +175,6 @@ export function buildOrderVoucherOptions({
       goods_display_total: checkout.summary?.display_goods || null,
     },
     source: 'ui_fixture',
-    note: '订单代金券为 UI 预览核验样例；面额不等于抵扣，叠加/互斥规则未确认，不得模拟结算成功。',
+    note: '订单消费券为 UI 预览核验样例；面额不等于抵扣，叠加/互斥规则未确认，不得模拟结算成功。',
   }
 }

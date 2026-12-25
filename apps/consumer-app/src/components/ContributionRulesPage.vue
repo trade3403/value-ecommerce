@@ -2,7 +2,7 @@
   <AppPageLayout class="cr-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="贡献值规则说明"
+        title="消费值规则说明"
         manual-back
         :back-icon="assetUrl('static/rules/back.svg')"
         @back="back"
@@ -91,6 +91,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
@@ -103,7 +105,7 @@ const loading = ref(false)
 const error = ref('')
 const rules = ref(null)
 
-const heroTitle = computed(() => rules.value?.hero?.title || '关于贡献值')
+const heroTitle = computed(() => rules.value?.hero?.title || '关于消费值')
 const heroSubtitle = computed(() => rules.value?.hero?.subtitle || '')
 const sections = computed(() => (Array.isArray(rules.value?.sections) ? rules.value.sections : []))
 const notice = computed(() => rules.value?.notice || null)
@@ -138,7 +140,7 @@ async function loadRules() {
     if (err?.status === 503 || err?.code === 'CAPABILITY_DISABLED') {
       rules.value = {
         hero: {
-          title: '关于贡献值',
+          title: '关于消费值',
           subtitle: '正式规则尚未确认，当前不展示兑换或收益说明。',
         },
         sections: [],
@@ -148,7 +150,7 @@ async function loadRules() {
           title: '规则待确认',
           bullets: [
             '发放、兑换与单位换算规则尚未开放',
-            '本人账本余额与明细可在贡献值页查看',
+            '本人账本余额与明细可在消费值页查看',
             '不构成收益或兑换承诺',
           ],
         },
@@ -180,7 +182,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

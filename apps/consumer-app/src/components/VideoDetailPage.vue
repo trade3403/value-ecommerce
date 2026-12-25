@@ -26,6 +26,28 @@
       <template v-else-if="item">
         <view class="vd-player-card">
           <view class="vd-stage" :style="stageStyle">
+            <video
+              v-if="mediaSrc && playerVisible"
+              id="consumer-video-player"
+              :key="mediaSrc"
+              :src="mediaSrc"
+              :poster="item.cover_url ? resolveMedia(item.cover_url) : ''"
+              :autoplay="false"
+              :controls="true"
+              :show-fullscreen-btn="true"
+              :show-play-btn="true"
+              :enable-progress-gesture="true"
+              :show-center-play-btn="true"
+              object-fit="contain"
+              playsinline
+              style="width:100%;height:100%;background:#111"
+              @play="onMediaPlay"
+              @pause="onMediaPause"
+              @ended="onMediaPause"
+              @error="onMediaError"
+            />
+
+            <template v-else>
             <image
               v-if="item.cover_url"
               class="vd-poster"
@@ -45,12 +67,18 @@
               />
             </HomeButton>
             <text v-if="!item.play_available" class="vd-play-tip">播放源待接入</text>
-            <text v-else-if="!playing" class="vd-play-tip">已静音 · 点击播放</text>
+            <text v-else-if="!playing" class="vd-play-tip">点击播放</text>
+            </template>
           </view>
         </view>
 
         <view class="vd-card">
           <text class="vd-title">{{ item.title }}</text>
+
+          <text
+            v-if="item.description"
+            style="display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;color:#595959;font-size:14px;line-height:1.65"
+          >{{ item.description }}</text>
           <text class="vd-meta">{{ item.source || '' }} · {{ item.duration_text || '' }}</text>
           <text class="vd-reward-note">{{ item.reward_note }}</text>
         </view>
@@ -81,6 +109,11 @@
           </view>
         </view>
 
+        <view v-if="mediaError" class="vd-card">
+          <text>{{ mediaError }}</text>
+          <HomeButton @click="reload">重新加载视频</HomeButton>
+        </view>
+
         <text v-if="previewNote" class="vd-note">{{ previewNote }}</text>
       </template>
     </view>
@@ -88,25 +121,92 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
-import { onLoad, onUnload } from '@dcloudio/uni-app'
+import { onLoad, onUnload, onHide, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
+import { reportVideoEvent } from '../utils/video-engagement.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 
 const videoId = ref('')
 const bootLoading = ref(true)
 const payload = ref(null)
 const playing = ref(false)
+const playerVisible = ref(true)
+const mediaError = ref('')
 const forceQueryFailed = ref(false)
 const forceUnavailable = ref(false)
 const forcePaused = ref(false)
 
 const item = computed(() => payload.value?.item || null)
+
+const mediaSrc = computed(() => {
+  if (!item.value?.play_available) return ''
+
+  const url = item.value?.playback?.media_url
+
+  if (typeof url !== 'string') return ''
+
+  const expected =
+    '/api/app/v1/videos/' +
+    encodeURIComponent(videoId.value) +
+    '/playback/media'
+
+  if (url !== expected) return ''
+
+  // H5 same-origin media channel.
+  // Native APP API origin requires separate packaging verification.
+  // #ifdef H5
+  return url
+  // #endif
+
+  // #ifndef H5
+  return ''
+  // #endif
+})
+
+function updatePlaying(value) {
+  playing.value = value
+
+  if (typeof window !== 'undefined' &&
+      window.__videoDetailDebug) {
+    window.__videoDetailDebug.playing = value
+  }
+}
+
+let reportedPlayback = ''
+
+function onMediaPlay() {
+  const version = item.value?.playback?.version_id
+  const key = `${videoId.value}:${version || ''}`
+
+  if (mediaSrc.value && version &&
+      reportedPlayback !== key) {
+    reportedPlayback = key
+
+    void reportVideoEvent(
+      videoId.value, version, 'play_start'
+    )
+  }
+  mediaError.value = ''
+  updatePlaying(true)
+}
+
+function onMediaPause() {
+  updatePlaying(false)
+}
+
+function onMediaError() {
+  updatePlaying(false)
+  mediaError.value =
+    '视频暂时无法播放，可能已下架或网络异常。'
+}
 const previewNote = computed(() => (payload.value?.preview ? (payload.value.note || '') : ''))
 const fatalError = computed(() => {
   if (payload.value?.query_ok === true && item.value) return null
@@ -126,14 +226,22 @@ function icon(name) {
 }
 
 function resolveMedia(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || String(url).startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  if (typeof url === 'string' &&
+      /^\/api\/app\/v1\/videos\/[1-9][0-9]{0,19}\/cover$/.test(url)) {
+    // #ifdef H5
+    return url
+    // #endif
+  }
+
+  return catalogMediaUrl(url)
 }
 
 async function reload() {
+  reportedPlayback = ''
   bootLoading.value = true
   playing.value = false
+  mediaError.value = ''
+  payload.value = null
   if (!videoId.value) {
     payload.value = {
       query_ok: false,
@@ -159,7 +267,7 @@ async function reload() {
         base.duration_text = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
       }
       if (!base.source) base.source = base.channel || '已发布视频'
-      base.reward_note = '观看不等于奖励；激励公式未确认。'
+      base.reward_note = '观看本视频不代表已获得奖励。'
       base.reward_claimable = false
       try {
         const products = await consumerApi.videos.products(videoId.value)
@@ -177,9 +285,24 @@ async function reload() {
       }
       try {
         const playback = await consumerApi.videos.playback(videoId.value)
-        const playAvailable = playback?.available === true && playback?.signed_url == null
-          ? Boolean(playback?.object_key)
-          : Boolean(playback?.signed_url)
+
+        const expectedCover =
+          '/api/app/v1/videos/' +
+          encodeURIComponent(videoId.value) +
+          '/cover'
+
+        if (playback?.cover_url === expectedCover) {
+          base.cover_url = expectedCover
+        }
+        const expectedMediaUrl =
+          '/api/app/v1/videos/' +
+          encodeURIComponent(videoId.value) +
+          '/playback/media'
+
+        const playAvailable =
+          playback?.available === true &&
+          playback?.media_channel_verified === true &&
+          playback?.media_url === expectedMediaUrl
         next = {
           query_ok: true,
           preview: false,
@@ -188,9 +311,9 @@ async function reload() {
             play_available: playAvailable && playback?.media_channel_verified === true,
             playback,
           },
-          note: playback?.signed_url
+          note: playAvailable
             ? undefined
-            : '已解析私有播放对象；正式 CDN 签名地址尚未接通，不伪造成功播放。',
+            : '该视频暂时无法播放。',
         }
       } catch (playErr) {
         const code = playErr?.code || playErr?.message || ''
@@ -203,10 +326,10 @@ async function reload() {
             playback_error: code,
           },
           note: code === 'PLAYBACK_UNAVAILABLE'
-            ? '视频已发布但播放资产未绑定，暂不可播。'
+            ? '该视频暂时无法播放。'
             : (code === 'CAPABILITY_DISABLED'
-              ? '播放能力暂未开放。'
-              : '播放解析失败，不伪造播放成功。'),
+              ? '播放暂未开放。'
+              : '暂时无法播放，请稍后重试。'),
         }
       }
     }
@@ -239,17 +362,20 @@ async function reload() {
 }
 
 function togglePlay() {
-  if (!item.value?.play_available) {
-    toast(item.value?.playback_error === 'PLAYBACK_UNAVAILABLE'
-      ? '播放资产未绑定'
-      : '播放源待接入')
-    playing.value = false
+  if (!mediaSrc.value) {
+    toast('该视频暂时无法播放')
+    updatePlaying(false)
     return
   }
-  // 真实 signed_url 未接通前不宣称可播；仅在 media_channel_verified 时切换控件
-  playing.value = !playing.value
-  if (typeof window !== 'undefined' && window.__videoDetailDebug) {
-    window.__videoDetailDebug.playing = playing.value
+
+  const player = uni.createVideoContext(
+    'consumer-video-player'
+  )
+
+  if (playing.value) {
+    player.pause()
+  } else {
+    player.play()
   }
 }
 
@@ -259,6 +385,13 @@ function openProduct() {
     toast('关联商品尚未接入')
     return
   }
+  void reportVideoEvent(
+    videoId.value,
+    item.value?.version_id,
+    'product_click',
+    id
+  )
+
   uni.navigateTo({
     url: `/pages/detail/index?id=${encodeURIComponent(id)}`,
     fail: () => toast('商品详情暂不可用'),
@@ -272,7 +405,7 @@ function goBack() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {
@@ -287,8 +420,18 @@ onLoad((query) => {
   reload()
 })
 
+onHide(() => {
+  playerVisible.value = false
+  updatePlaying(false)
+})
+
+onShow(() => {
+  playerVisible.value = true
+})
+
 onUnload(() => {
-  playing.value = false
+  playerVisible.value = false
+  updatePlaying(false)
 })
 </script>
 

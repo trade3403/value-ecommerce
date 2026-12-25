@@ -1,4 +1,5 @@
 // Object keys only, never client URLs or binary image data in a draft.
+import {detailRowsFromHtml} from './product-detail-html.mjs';
 export const uploadedKey=k=>typeof k==='string'&&/^catalog-images\/[0-9a-f]{32}\.(jpg|png)$/.test(k);
 const safeKey=k=>uploadedKey(k)||(typeof k==='string'&&/^demo-products\/[a-z0-9-]{1,80}\.jpg$/.test(k));
 const fail=message=>{throw Error(message);};
@@ -20,6 +21,7 @@ export function serializeMedia(form){
  const m=form.mediaForm;
  if(m.cover_key&&!safeKey(m.cover_key))fail('主图资源无效');
  const out={cover_key:m.cover_key||null};
+ if(typeof form.detailHtml==='string')m.detail=detailRowsFromHtml(form.detailHtml);
  for(const [kind,max] of [['gallery',20],['detail',50]]){
   const seen=new Set();
   if(!Array.isArray(m[kind])||m[kind].length>max)fail('图片数量超过限制');

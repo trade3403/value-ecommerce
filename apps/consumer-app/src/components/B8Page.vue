@@ -81,7 +81,7 @@ const canSubmit = computed(() => accountMode.value === 'login'
   && password.value.length > 0)
 watch(accountMode, mode => {
   accountMessage.value = mode === 'login'
-    ? '登录将通过独立消费者 API 验证。'
+    ? '请输入账号和密码登录。'
     : '服务协议与隐私政策尚未配置，注册暂不可提交。'
 })
 const profileLoading = ref(false)
@@ -123,23 +123,10 @@ function goAccount() { uni.navigateTo({ url: '/pages/account/index' }) }
 function goOrders() { uni.navigateTo({ url: '/pages/orders/index' }) }
 
 async function submitAccount() {
-  if (!canSubmit.value) {
-    if (accountMode.value === 'register') accountMessage.value = '服务协议与隐私政策尚未配置，注册暂不可提交。'
-    return
-  }
-  busy.value = true
-  accountMessage.value = isConsumerApiConfigured() ? '正在连接消费者服务…' : '消费者 API 地址尚未配置。'
-  try {
-    await consumerApi.auth.login({ account: account.value.trim(), password: password.value })
-    await consumerApi.auth.me()
-    accountMessage.value = '登录成功。'
-    uni.showToast({ title: '登录成功', icon: 'success' })
-    openTabPage('/pages/mine/index')
-  } catch (error) {
-    accountMessage.value = error?.message || '登录失败，请稍后重试。'
-  } finally {
-    busy.value = false
-  }
+  if (busy.value) return
+  uni.navigateTo({
+    url: '/pages/account/index?mode=login',
+  })
 }
 
 onShow(() => { if (props.mode === 'profile') refreshProfile() })

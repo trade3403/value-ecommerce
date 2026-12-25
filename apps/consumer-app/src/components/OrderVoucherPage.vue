@@ -2,7 +2,7 @@
   <AppPageLayout class="ov-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="选择代金券"
+        title="选择消费券"
         manual-back
         :back-icon="icon('back')"
         @back="back"
@@ -15,7 +15,7 @@
         <text class="ov-note-text">{{ tipText }}</text>
       </view>
 
-      <view v-if="loading" class="ov-state">正在核验本单可用代金券…</view>
+      <view v-if="loading" class="ov-state">正在核验本单可用消费券…</view>
       <view v-else-if="error" class="ov-state">
         <text>{{ error }}</text>
         <HomeButton class="ov-retry" @click="loadOptions">重试</HomeButton>
@@ -28,7 +28,7 @@
           :aria-disabled="!contractReady ? 'true' : 'false'"
           @click="selectNone"
         >
-          <text class="ov-none-label">不使用代金券</text>
+          <text class="ov-none-label">不使用消费券</text>
           <view class="ov-radio" aria-hidden="true">
             <image
               class="ov-radio-icon"
@@ -47,7 +47,7 @@
         <template v-else>
           <view v-if="available.length" class="ov-section">
             <view class="ov-section-head">
-              <text class="ov-section-title">可用代金券 ({{ availableCount }})</text>
+              <text class="ov-section-title">可用消费券 ({{ availableCount }})</text>
               <text v-if="sampleBadge" class="ov-section-badge">{{ sampleBadge }}</text>
             </view>
             <HomeButton
@@ -62,7 +62,7 @@
                   <text class="ov-face-currency">{{ item.face_currency || '¥' }}</text>
                   <text class="ov-face-value">{{ item.face_display }}</text>
                 </view>
-                <text class="ov-face-label">{{ item.amount_label || '代金券' }}</text>
+                <text class="ov-face-label">{{ item.amount_label || '消费券' }}</text>
                 <view class="ov-perforation" aria-hidden="true" />
               </view>
               <view class="ov-copy">
@@ -82,7 +82,7 @@
 
           <view v-if="unavailable.length" class="ov-section">
             <view class="ov-section-head">
-              <text class="ov-section-title">不可用代金券 ({{ unavailableCount }})</text>
+              <text class="ov-section-title">不可用消费券 ({{ unavailableCount }})</text>
             </view>
             <view
               v-for="item in unavailable"
@@ -94,7 +94,7 @@
                   <text class="ov-face-currency">{{ item.face_currency || '¥' }}</text>
                   <text class="ov-face-value">{{ item.face_display }}</text>
                 </view>
-                <text class="ov-face-label">{{ item.amount_label || '代金券' }}</text>
+                <text class="ov-face-label">{{ item.amount_label || '消费券' }}</text>
                 <view class="ov-perforation" aria-hidden="true" />
               </view>
               <view class="ov-copy">
@@ -128,6 +128,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
@@ -158,7 +160,7 @@ const sampleBadge = computed(() => {
   const value = payload.value?.sample_badge
   return typeof value === 'string' ? value : ''
 })
-const emptyTitle = computed(() => payload.value?.empty_title || '代金券服务暂不可用')
+const emptyTitle = computed(() => payload.value?.empty_title || '消费券服务暂不可用')
 const emptyLines = computed(() => {
   const lines = payload.value?.empty_lines
   return Array.isArray(lines) ? lines.filter((line) => typeof line === 'string' && line.trim()) : []
@@ -249,7 +251,7 @@ async function loadOptions() {
       unavailable: forceUnavailable.value,
     })
     if (!data || typeof data !== 'object') {
-      throw new Error('代金券核验响应格式无法识别。')
+      throw new Error('消费券核验响应格式无法识别。')
     }
     payload.value = data
     if (Array.isArray(data.context?.item_ids) && data.context.item_ids.length) {
@@ -269,8 +271,8 @@ async function loadOptions() {
   } catch (err) {
     payload.value = null
     error.value = err?.status === 404
-      ? '订单代金券核验接口尚未开放。'
-      : (err?.message || '暂时无法核验可用代金券。')
+      ? '订单消费券核验接口尚未开放。'
+      : (err?.message || '暂时无法核验可用消费券。')
   } finally {
     loading.value = false
   }
@@ -305,7 +307,7 @@ function confirmSelection() {
   if (draftSelection.value === 'none') {
     record.voucher_id = null
     record.display_discount = '¥0.00'
-    record.label = '不使用代金券'
+    record.label = '不使用消费券'
     record.discount_amount = '0.00'
   } else {
     const hit = selectedAvailable.value
@@ -346,7 +348,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

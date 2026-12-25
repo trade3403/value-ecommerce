@@ -33,9 +33,8 @@ final class VideoReviewDecision
         }
         $reason = trim($reason);
         if (!in_array($decision, ['approved', 'rejected'], true)
-            || $reason === ''
-            || !mb_check_encoding($reason, 'UTF-8')
-            || mb_strlen($reason, 'UTF-8') > 500) {
+            || ($decision === 'rejected' && $reason === '')
+            || preg_match('/\A.{0,500}\z/usD', $reason) !== 1) {
             throw new DomainException('INVALID_REQUEST');
         }
         if ($db->inTransaction()) {

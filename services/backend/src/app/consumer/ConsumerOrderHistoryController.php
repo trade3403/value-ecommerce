@@ -65,7 +65,7 @@ final class ConsumerOrderHistoryController
                 if (!is_string($id) || !preg_match('/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/Di', $id)) {
                     return self::error('NOT_FOUND', 404);
                 }
-                $q = $db->prepare('SELECT id,merchant_id FROM orders WHERE buyer_id=CAST(? AS UNSIGNED) AND public_id=?');
+                $q = $db->prepare('SELECT id,merchant_id FROM orders WHERE buyer_id=CAST(? AS UNSIGNED) AND public_id=? AND archived_at IS NULL');
                 $q->execute([$buyer, strtolower($id)]);
                 $order = $q->fetch();
                 if (!$order) {
@@ -118,11 +118,11 @@ final class ConsumerOrderHistoryController
                     break;
                 case 'payment_observations':
                     $fields = 'CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.reported_state,CAST(r.reported_amount AS CHAR) AS reported_amount,r.currency_code,r.observed_at,r.verified_at,r.created_at';
-                    $scope = ' FROM payment_observation_events r JOIN order_payment_intents p ON p.merchant_id=r.merchant_id AND p.order_id=r.order_id AND p.id=r.payment_intent_id JOIN orders o ON o.merchant_id=p.merchant_id AND o.id=p.order_id AND o.buyer_id=p.payer_user_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND r.verified_at IS NOT NULL AND p.verified_at IS NOT NULL';
+                    $scope = ' FROM payment_observation_events r JOIN order_payment_intents p ON p.merchant_id=r.merchant_id AND p.order_id=r.order_id AND p.id=r.payment_intent_id JOIN orders o ON o.merchant_id=p.merchant_id AND o.id=p.order_id AND o.buyer_id=p.payer_user_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND r.verified_at IS NOT NULL AND p.verified_at IS NOT NULL';
                     break;
                 case 'invoices':
                     $fields = 'CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.invoice_kind,r.header_kind,r.header_name,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.created_at,r.updated_at';
-                    $scope = ' FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED)';
+                    $scope = ' FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL';
                     break;
                 case 'order_refunds':
                     $fields = 'CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at';
@@ -131,7 +131,7 @@ final class ConsumerOrderHistoryController
                     break;
                 case 'refunds':
                     $fields = 'CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at';
-                    $scope = ' FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL';
+                    $scope = ' FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND r.submitted_at IS NOT NULL';
                     break;
                 default:
                     $fields = 'CAST(r.id AS CHAR) AS id,r.event_kind,r.from_state,r.to_state,r.created_at';
@@ -180,7 +180,7 @@ final class ConsumerOrderHistoryController
                 r.currency_code,r.state,r.created_at,r.updated_at
                 FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id
                 AND o.id=r.order_id AND o.buyer_id=r.buyer_id
-                WHERE o.buyer_id=CAST(? AS UNSIGNED) AND r.id=CAST(? AS UNSIGNED)');
+                WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND r.id=CAST(? AS UNSIGNED)');
             $q->execute([$ctx['session']['user_id'],$id]);
             $row=$q->fetch();
             return $row?json(['data'=>['record'=>$row]])->header(['Cache-Control'=>'no-store']):self::error('NOT_FOUND',404);
@@ -200,7 +200,7 @@ final class ConsumerOrderHistoryController
             return self::error('NOT_FOUND', 404);
         }
         try {
-            $q = $ctx['db']->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,r.buyer_explanation,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at,r.updated_at FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.public_id=? AND r.id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL');
+            $q = $ctx['db']->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,r.buyer_explanation,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at,r.updated_at FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND o.public_id=? AND r.id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL');
             $q->execute([$ctx['session']['user_id'], strtolower($id), $refund]);
             $row = $q->fetch();
             return $row ? json(['data'=>['record'=>$row]])->header(['Cache-Control'=>'no-store']) : self::error('NOT_FOUND',404);
@@ -222,7 +222,7 @@ final class ConsumerOrderHistoryController
         $id=$request->route('id');
         if (!is_string($id) || !preg_match('/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/Di',$id)) return self::error('NOT_FOUND',404);
         try {
-            $q=$ctx['db']->prepare('SELECT o.public_id AS order_id,d.country_code,d.province_name,d.city_name,d.district_name,d.created_at FROM order_delivery_snapshots d JOIN orders o ON o.merchant_id=d.merchant_id AND o.id=d.order_id WHERE o.public_id=? AND o.buyer_id=CAST(? AS UNSIGNED)');
+            $q=$ctx['db']->prepare('SELECT o.public_id AS order_id,d.country_code,d.province_name,d.city_name,d.district_name,d.created_at FROM order_delivery_snapshots d JOIN orders o ON o.merchant_id=d.merchant_id AND o.id=d.order_id WHERE o.public_id=? AND o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL');
             $q->execute([strtolower($id),$ctx['session']['user_id']]);
             $row=$q->fetch(\PDO::FETCH_ASSOC);
             return $row ? json(['data'=>['record'=>$row]])->header(['Cache-Control'=>'no-store']) : self::error('NOT_FOUND',404);
@@ -316,7 +316,7 @@ final class ConsumerOrderHistoryController
                 $db->rollBack();
                 return self::error('UNAUTHENTICATED', 401);
             }
-            $lock = $db->prepare('SELECT id,merchant_id,status,total_amount,currency_code FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) FOR UPDATE');
+            $lock = $db->prepare('SELECT id,merchant_id,status,total_amount,currency_code FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL FOR UPDATE');
             $lock->execute([$public, $buyer]);
             $order = $lock->fetch(\PDO::FETCH_ASSOC);
             if ($order === false) {
@@ -329,6 +329,9 @@ final class ConsumerOrderHistoryController
                 throw new \DomainException('INVALID_STATE');
             }
             $currency = $order['currency_code'];
+            if ($currency === null || $currency === '') {
+                $currency = 'CNY';
+            }
             if (!is_string($currency) || !preg_match('/^[A-Z]{3}$/D', $currency)) {
                 throw new \DomainException('INVALID_REQUEST');
             }
@@ -379,7 +382,7 @@ final class ConsumerOrderHistoryController
                 throw $e;
             }
             $invoiceId = (string) $db->lastInsertId();
-            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.invoice_kind,r.header_kind,r.header_name,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.created_at,r.updated_at FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND r.id=CAST(? AS UNSIGNED)');
+            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.invoice_kind,r.header_kind,r.header_name,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.created_at,r.updated_at FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND r.id=CAST(? AS UNSIGNED)');
             $q->execute([$buyer, $invoiceId]);
             $row = $q->fetch(\PDO::FETCH_ASSOC);
             if ($row === false) {
@@ -485,7 +488,7 @@ final class ConsumerOrderHistoryController
                 $db->rollBack();
                 return self::error('UNAUTHENTICATED', 401);
             }
-            $lock = $db->prepare('SELECT id,merchant_id,currency_code FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) FOR UPDATE');
+            $lock = $db->prepare('SELECT id,merchant_id,currency_code FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL FOR UPDATE');
             $lock->execute([$public, $buyer]);
             $order = $lock->fetch(\PDO::FETCH_ASSOC);
             if ($order === false) {
@@ -495,6 +498,9 @@ final class ConsumerOrderHistoryController
             $merchant = (string) $order['merchant_id'];
             $orderId = (string) $order['id'];
             $currency = $order['currency_code'];
+            if ($currency === null || $currency === '') {
+                $currency = 'CNY';
+            }
             if (!is_string($currency) || !preg_match('/^[A-Z]{3}$/D', $currency)) {
                 throw new \DomainException('INVALID_REQUEST');
             }
@@ -600,7 +606,7 @@ final class ConsumerOrderHistoryController
             $event = $db->prepare('INSERT INTO refund_request_events(merchant_id,order_id,refund_request_id,actor_user_id,event_key,event_kind,from_state,to_state) VALUES(?,?,?,?,?,"submit",NULL,"submitted")');
             $event->execute([$merchant, $orderId, $refundId, $buyer, 'submit']);
 
-            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,r.buyer_explanation,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at,r.updated_at FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.public_id=? AND r.id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL');
+            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,r.buyer_explanation,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at,r.updated_at FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND o.public_id=? AND r.id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL');
             $q->execute([$buyer, $public, $refundId]);
             $row = $q->fetch(\PDO::FETCH_ASSOC);
             if ($row === false) {
@@ -656,7 +662,7 @@ final class ConsumerOrderHistoryController
             $buyer = (string) $ctx['session']['user_id'];
             // OrderFulfillmentService::receive owns its transaction; do not open one here.
             // Session recheck runs inside receive via $authenticate (requires in-transaction).
-            $lookup = $db->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED)');
+            $lookup = $db->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL');
             $lookup->execute([$public, $buyer]);
             $merchant = $lookup->fetchColumn();
             if ($merchant === false) {
@@ -734,7 +740,7 @@ final class ConsumerOrderHistoryController
                     && ($scope['invoice_id'] ?? null) === (string) $invoiceId;
             };
             \app\OrderInvoiceService::cancel($db, (int) $buyer, (string) $invoiceId, $auth, $authorize);
-            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.invoice_kind,r.header_kind,r.header_name,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.created_at,r.updated_at FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND r.id=CAST(? AS UNSIGNED)');
+            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.invoice_kind,r.header_kind,r.header_name,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.created_at,r.updated_at FROM order_invoice_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND r.id=CAST(? AS UNSIGNED)');
             $q->execute([$buyer, $invoiceId]);
             $row = $q->fetch(\PDO::FETCH_ASSOC);
             if ($row === false) {
@@ -797,7 +803,7 @@ final class ConsumerOrderHistoryController
                 $db->rollBack();
                 return self::error('UNAUTHENTICATED', 401);
             }
-            $lock = $db->prepare('SELECT id,merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) FOR UPDATE');
+            $lock = $db->prepare('SELECT id,merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL FOR UPDATE');
             $lock->execute([$public, $buyer]);
             $order = $lock->fetch(\PDO::FETCH_ASSOC);
             if ($order === false) {
@@ -861,7 +867,7 @@ final class ConsumerOrderHistoryController
                 throw $e;
             }
 
-            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,r.buyer_explanation,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at,r.updated_at FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.public_id=? AND r.id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL');
+            $q = $db->prepare('SELECT CAST(r.id AS CHAR) AS id,o.public_id AS order_id,r.request_kind,r.reason_code,r.buyer_explanation,CAST(r.requested_amount AS CHAR) AS requested_amount,r.currency_code,r.state,r.submitted_at,r.created_at,r.updated_at FROM order_refund_requests r JOIN orders o ON o.merchant_id=r.merchant_id AND o.id=r.order_id AND o.buyer_id=r.buyer_id WHERE o.buyer_id=CAST(? AS UNSIGNED) AND o.archived_at IS NULL AND o.public_id=? AND r.id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL');
             $q->execute([$buyer, $public, $refundId]);
             $row = $q->fetch(\PDO::FETCH_ASSOC);
             if ($row === false || (string) $row['state'] !== 'withdrawn') {
@@ -952,7 +958,7 @@ final class ConsumerOrderHistoryController
                 $db->rollBack();
                 return self::error('UNAUTHENTICATED', 401);
             }
-            $lock = $db->prepare('SELECT id,merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) FOR UPDATE');
+            $lock = $db->prepare('SELECT id,merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL FOR UPDATE');
             $lock->execute([$public, $buyer]);
             $order = $lock->fetch(\PDO::FETCH_ASSOC);
             if ($order === false) {
@@ -1060,7 +1066,7 @@ final class ConsumerOrderHistoryController
                 $db->rollBack();
                 return self::error('UNAUTHENTICATED', 401);
             }
-            $lock = $db->prepare('SELECT id,merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) FOR UPDATE');
+            $lock = $db->prepare('SELECT id,merchant_id FROM orders WHERE public_id=? AND buyer_id=CAST(? AS UNSIGNED) AND archived_at IS NULL FOR UPDATE');
             $lock->execute([$public, $buyer]);
             $order = $lock->fetch(\PDO::FETCH_ASSOC);
             if ($order === false) {

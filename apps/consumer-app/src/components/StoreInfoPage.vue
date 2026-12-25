@@ -126,6 +126,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -133,7 +135,7 @@ import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 
 const storeId = ref('')
 const store = ref(null)
@@ -172,7 +174,7 @@ const qualEntryLabel = computed(() => qual.value?.entry_label || '查看公开�
 const qualEmptyLabel = computed(() => qual.value?.empty_label || '暂无公开资质')
 
 const contact = computed(() => store.value?.contact || null)
-const contactAvailable = computed(() => Boolean(contact.value?.available && contact.value?.path))
+const contactAvailable = computed(() => Boolean(contact.value?.available))
 const contactLabel = computed(() => contact.value?.label || '联系店铺')
 
 function icon(name) {
@@ -181,10 +183,7 @@ function icon(name) {
 }
 
 function resolveMedia(url) {
-  const value = String(url || '').trim()
-  if (!value) return ''
-  if (/^https?:\/\//i.test(value) || value.startsWith('data:')) return value
-  return assetUrl(value.replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function applyPayload(data) {
@@ -256,24 +255,29 @@ function toggleQualifications() {
   syncDebug()
 }
 
-function contactStore() {
+async function contactStore() {
   if (contactBusy.value) return
   const entry = contact.value
-  if (!entry?.available || !entry?.path) {
+  if (!entry?.available) {
     toast(entry?.message || '联系店铺暂不可用')
     return
   }
   contactBusy.value = true
-  uni.navigateTo({
-    url: entry.path,
-    complete: () => {
-      contactBusy.value = false
-    },
-    fail: () => {
-      contactBusy.value = false
-      toast(entry.message || '私信入口尚未接通')
-    },
-  })
+  try {
+    const data = await consumerApi.chatSessions.open({ store_id: String(storeId.value) })
+    if (!data?.public_id) {
+      toast('未能打开店铺会话')
+      return
+    }
+    uni.navigateTo({
+      url: `/pages/message-chat/index?id=${encodeURIComponent(data.public_id)}`,
+      fail: () => toast('私信聊天页尚未接通'),
+    })
+  } catch (err) {
+    toast(err?.message || '联系店铺失败')
+  } finally {
+    contactBusy.value = false
+  }
 }
 
 function goBack() {
@@ -299,7 +303,7 @@ function goAccount() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function syncDebug() {

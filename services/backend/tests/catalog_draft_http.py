@@ -165,7 +165,7 @@ else:
     assert 'ci-shop-a' in [i['value'] for i in read('/options?kind=merchant',200)['items']]
     brands=read('/options'+a+'&kind=brand',200)
     assert brands['items']==[{'value':'801','label':'Brand A'}]
-    assert read('/options'+b+'&kind=brand',200)['items']==[{'value':'802','label':'Brand B'}]
+    assert read('/options'+b+'&kind=brand',200)['items']==[{'value':'801','label':'Brand A'}]
     assert '101' in [i['value'] for i in read('/options'+a+'&kind=merchant_category',200)['items']]
     assert read('/options?kind=platform_category',200)['items']==[{'value':'703','label':'Root / Parent / Leaf'}]
     seed=read(prepare,200)
@@ -307,5 +307,13 @@ else:
     assert read('',200)['total']==2
     save(409,dict(edit,idempotency_key='catalog-ci-edit-002'))
     save(422,{'idempotency_key':'catalog-ci-bad-001','skus':[{'sku_code':'BAD','price':1.5}]})
+    shipped=save(200,{'idempotency_key':'catalog-ci-shipping-001','name':'CI 配送草稿','skus':[{'sku_code':'CI-DRAFT-SHIP','price':'12.50'}],'shipping_mode':'express','free_shipping':1})
+    ship_detail='/detail'+a+'&draft_id='+shipped['draft_id']
+    assert read(ship_detail,200)['payload']['shipping_mode']=='express' and read(ship_detail,200)['payload']['free_shipping']==1
+    omitted_ship={'draft_id':shipped['draft_id'],'expected_version':shipped['revision'],'idempotency_key':'catalog-ci-shipping-omit-001','name':'CI 配送草稿','skus':[{'sku_code':'CI-DRAFT-SHIP','price':'12.50'}]}
+    assert save(409,omitted_ship)['code']=='SHIPPING_REQUIRED'
+    assert read(ship_detail,200)['payload']['shipping_mode']=='express'
+    kept=save(200,dict(omitted_ship,idempotency_key='catalog-ci-shipping-keep-001',shipping_mode='express',free_shipping=1))
+    assert kept['revision']=='2' and read(ship_detail,200)['payload']['free_shipping']==1
     print(f'Catalog draft read V2: {read_count} HTTP checks passed (pagination, scoped options, latest revision, existing product prefill)')
     print(f'Catalog draft HTTP V2: {count} checks passed (authorization, ownership, replay, stale revision, existing product draft)')

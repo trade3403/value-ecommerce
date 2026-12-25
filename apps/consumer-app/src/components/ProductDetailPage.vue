@@ -53,6 +53,7 @@
             <text class="detail-title">{{ product.name }}</text>
           </view>
           <text v-if="subtitle" class="detail-subtitle">{{ subtitle }}</text>
+          <text v-if="metaText" class="detail-meta">{{ metaText }}</text>
         </view>
 
         <view v-if="services.length" class="detail-services">
@@ -81,8 +82,7 @@
           <HomeButton class="detail-option" @click="openDelivery">
             <view class="detail-option-main">
               <text class="detail-option-key">配送</text>
-              <text class="detail-option-value">{{ deliveryRegion }}</text>
-              <text v-if="deliveryEta" class="detail-option-extra">{{ deliveryEta }}</text>
+              <text class="detail-option-value">{{ deliveryRegion || '配送信息暂未提供' }}</text>
             </view>
             <image
               class="detail-option-chevron"
@@ -103,12 +103,28 @@
           </HomeButton>
         </view>
 
-        <view class="detail-intro">
+        <view v-if="introVisible" class="detail-intro">
           <text class="detail-intro-title">商品介绍</text>
-          <text class="detail-intro-text">
-            {{ product.summary || product.category_name || '商品说明待接口提供' }}
+          <text v-if="introText" class="detail-intro-text">
+            {{ introText }}
             <text v-if="product.preview">（UI 预览样例，非正式可售目录）</text>
           </text>
+          <view v-if="parameters.length" class="detail-params">
+            <view v-for="item in parameters" :key="item.parameter_name" class="detail-param">
+              <text class="detail-param-name">{{ item.parameter_name }}</text>
+              <text class="detail-param-value">{{ item.parameter_value }}</text>
+            </view>
+          </view>
+          <DetailRichHtml v-if="detailHtml" :html="detailHtml" />
+          <view v-else-if="detailImages.length" class="detail-intro-gallery">
+            <image
+              v-for="(img, index) in detailImages"
+              :key="img + index"
+              class="detail-intro-img"
+              :src="resolveCover(img)"
+              mode="widthFix"
+            />
+          </view>
         </view>
       </template>
     </view>
@@ -121,11 +137,12 @@
       </HomeButton>
       <HomeButton
         class="detail-foot-icon"
-        :aria-label="favorited ? '已收藏' : '收藏'"
+        :aria-label="favorited ? '取消收藏' : '收藏'"
+        :aria-pressed="favorited ? 'true' : 'false'"
         :disabled="favoriteBusy"
         @click="toggleFavorite"
       >
-        <view class="detail-foot-glyph"><HomeIcon name="heart" inherit-size /></view>
+        <view class="detail-foot-glyph"><HomeIcon :name="favorited ? 'heart-fill' : 'heart'" inherit-size /></view>
         <text class="detail-foot-label">{{ favorited ? '已收藏' : '收藏' }}</text>
       </HomeButton>
       <HomeButton class="detail-foot-icon" aria-label="购物车" @click="goCart">
@@ -149,6 +166,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
@@ -157,12 +176,14 @@ import CartBadge from './CartBadge.vue'
 import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import SkuSelectorSheet from './SkuSelectorSheet.vue'
+import DetailRichHtml from './DetailRichHtml.vue'
 import { consumerApi } from '../api/consumer.js'
 import { getConsumerToken } from '../api/client.js'
 import { buildProductFixtureDetail } from '../api/product-fixtures.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { catalogDisplayPrice } from '../utils/cart-snapshot-map.js'
+import { formatAmountLabel } from '../utils/checkout-preview-map.js'
 
 const productId = ref('')
 const product = ref(null)
@@ -173,15 +194,42 @@ const skuOpen = ref(false)
 const skuIntent = ref('select')
 const selectedSku = ref('')
 const selectedVariantId = ref('')
+const selectedQuantity = ref(1)
 const cartCount = ref(0)
 const favorited = ref(false)
+const favoriteMerchantId = ref('')
 const favoriteBusy = ref(false)
 
 const gallery = computed(() => {
-  const images = product.value?.gallery_images
-  if (Array.isArray(images) && images.length) return images.filter(Boolean)
-  if (product.value?.cover_url) return [product.value.cover_url]
-  return []
+  const images = []
+  const cover = typeof product.value?.cover_url === 'string' ? product.value.cover_url.trim() : ''
+  if (cover) images.push(cover)
+  const galleryImages = Array.isArray(product.value?.gallery_images) ? product.value.gallery_images : []
+  for (const item of galleryImages) {
+    const url = typeof item === 'string' ? item.trim() : ''
+    if (url && !images.includes(url)) images.push(url)
+  }
+  return images
+})
+
+const detailImages = computed(() => {
+  const images = product.value?.detail_images
+  return Array.isArray(images) ? images.filter(Boolean) : []
+})
+
+const detailHtml = computed(() => {
+  const html = product.value?.detail_html
+  return typeof html === 'string' && html.trim() ? html : ''
+})
+
+const metaText = computed(() => {
+  const parts = [
+    product.value?.merchant_name,
+    product.value?.brand_name,
+    product.value?.category_name,
+    product.value?.unit_name ? `单位 ${product.value.unit_name}` : '',
+  ].map((value) => (typeof value === 'string' ? value.trim() : '')).filter(Boolean)
+  return parts.join(' · ')
 })
 
 const displayPrice = computed(() => catalogDisplayPrice(product.value))
@@ -196,9 +244,22 @@ const priceParts = computed(() => {
   }
 })
 
+function moneyNumber(value) {
+  const raw = String(value ?? '').replace(/[^\d.]/g, '')
+  const amount = Number(raw)
+  return Number.isFinite(amount) ? amount : null
+}
+
 const originalPrice = computed(() => {
-  const value = product.value?.original_price || product.value?.list_price || ''
-  return typeof value === 'string' && value.trim() ? value.trim() : ''
+  const selected = Array.isArray(product.value?.skus)
+    ? product.value.skus.find((sku) => String(sku.id) === String(selectedSkuId()))
+    : null
+  const value = selected?.list_price || product.value?.original_price || product.value?.list_price || ''
+  if (typeof value !== 'string' || !value.trim()) return ''
+  const listAmount = moneyNumber(value)
+  const saleAmount = moneyNumber(selected?.price || product.value?.min_price || product.value?.price)
+  if (listAmount == null || saleAmount == null || listAmount <= saleAmount) return ''
+  return formatAmountLabel(value.trim()) || value.trim()
 })
 
 const salesText = computed(() => {
@@ -212,26 +273,35 @@ const badge = computed(() => {
 })
 
 const subtitle = computed(() => {
-  const value = product.value?.subtitle || product.value?.selling_points || product.value?.summary || ''
+  const value = product.value?.subtitle || product.value?.selling_points || ''
   return typeof value === 'string' ? value.trim() : ''
 })
 
 const services = computed(() => {
   const list = product.value?.services
-  if (!Array.isArray(list)) return []
-  return list
-    .map((item) => {
-      if (typeof item === 'string') return { label: item }
-      if (item && typeof item.label === 'string') return { label: item.label }
-      return null
-    })
-    .filter(Boolean)
+  const items = Array.isArray(list)
+    ? list
+      .map((item) => {
+        if (typeof item === 'string') return { label: item }
+        if (item && typeof item.label === 'string') return { label: item.label }
+        return null
+      })
+      .filter(Boolean)
+    : []
+  const warranty = typeof product.value?.warranty_summary === 'string' ? product.value.warranty_summary.trim() : ''
+  if (warranty && !items.some((item) => item.label === warranty)) items.push({ label: warranty })
+  return items
 })
 
 const skuLabel = computed(() => {
   if (selectedSku.value) return `规格：${selectedSku.value}`
   const value = product.value?.sku_label || product.value?.spec_label || ''
-  return typeof value === 'string' && value.trim() ? value.trim() : '请选择规格'
+  if (typeof value === 'string' && value.trim()) return value.trim()
+  const skus = Array.isArray(product.value?.skus) ? product.value.skus : []
+  if (skus.length === 1 && typeof skus[0]?.spec_label === 'string' && skus[0].spec_label.trim()) {
+    return `规格：${skus[0].spec_label.trim()}`
+  }
+  return '请选择规格'
 })
 
 const hasSkuContract = computed(() => {
@@ -245,14 +315,30 @@ const hasSkuContract = computed(() => {
 })
 
 const deliveryRegion = computed(() => {
+  const mode = product.value?.shipping_mode
+  const free = product.value?.free_shipping
+  const parts = []
+  if (mode === 'express') parts.push('快递配送')
+  else if (mode === 'pickup') parts.push('到店自提')
+  if (free === 1 || free === '1') parts.push('包邮')
+  else if (free === 0 || free === '0') parts.push('不包邮')
+  if (parts.length) return parts.join(' · ')
   const value = product.value?.delivery_region || product.value?.ship_from || ''
-  return typeof value === 'string' && value.trim() ? value.trim() : '配送信息待接口提供'
+  return typeof value === 'string' && value.trim() && value.trim() !== '配送信息待接口提供' ? value.trim() : ''
 })
 
-const deliveryEta = computed(() => {
-  const value = product.value?.delivery_eta || ''
+const parameters = computed(() => {
+  const list = product.value?.parameters
+  if (!Array.isArray(list)) return []
+  return list.filter((item) => item && typeof item.parameter_name === 'string' && item.parameter_name.trim() && typeof item.parameter_value === 'string' && item.parameter_value.trim())
+})
+
+const introText = computed(() => {
+  const value = product.value?.summary || ''
   return typeof value === 'string' ? value.trim() : ''
 })
+
+const introVisible = computed(() => Boolean(introText.value || detailHtml.value || detailImages.value.length || parameters.value.length || product.value?.preview))
 
 const reviewEntryLabel = computed(() => {
   const summary = product.value?.review_summary
@@ -263,23 +349,114 @@ const reviewEntryLabel = computed(() => {
 })
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
-function normalizeProduct(item) {
+function skuOptionLabel(sku) {
+  const spec = typeof sku?.spec_label === 'string' ? sku.spec_label.trim() : ''
+  return spec || `规格 ${sku.id}`
+}
+
+function buildRealSkuSelector(item, skus) {
+  const valid = skus.filter((sku) =>
+    sku && sku.id != null && sku.store_id != null
+    && String(sku.id).trim()
+    && String(sku.store_id).trim()
+    && typeof sku.price === 'string'
+    && /^[0-9]+([.][0-9]{1,2})?$/.test(sku.price)
+  )
+
+  if (!valid.length) return null
+
+  const skuOptions = new Map()
+  const storeOptions = new Map()
+
+  for (const sku of valid) {
+    const skuId = String(sku.id)
+    const storeId = String(sku.store_id)
+
+    skuOptions.set(skuId, {
+      value: skuId,
+      label: skuOptionLabel(sku),
+    })
+
+    storeOptions.set(storeId, {
+      value: storeId,
+      label: sku.store_name || `门店 ${storeId}`,
+    })
+  }
+
+  return {
+    contract_ready: true,
+    purchasable: true,
+    product_name: item.name,
+    cover_url: item.cover_url,
+    groups: [
+      {
+        key: 'sku',
+        name: '规格',
+        options: Array.from(skuOptions.values()),
+      },
+      {
+        key: 'store',
+        name: '门店',
+        options: Array.from(storeOptions.values()),
+      },
+    ],
+    variants: valid.map((sku) => ({
+      id: `${sku.id}:${sku.store_id}`,
+      attrs: {
+        sku: String(sku.id),
+        store: String(sku.store_id),
+      },
+      sellable: sku.sellable !== false,
+      display_price: `¥${sku.price}`,
+      stock: sku.stock ?? null,
+      cover_url: sku.cover_url || item.cover_url,
+    })),
+    quantity_rules: { min: 1, step: 1, max: null },
+  }
+}
+
+function normalizeProduct(item, fromRealApi = false) {
   if (!item || typeof item.name !== 'string') return null
   const id = item.id == null ? '' : String(item.id).trim()
   if (!id) return null
+
   const skus = Array.isArray(item.skus) ? item.skus : []
-  return { ...item, id, skus, display_price: catalogDisplayPrice(item) }
+  const existing = item.sku_selector
+
+  const usable = existing
+    && typeof existing === 'object'
+    && existing.contract_ready !== false
+    && Array.isArray(existing.groups)
+    && existing.groups.length > 0
+    && Array.isArray(existing.variants)
+    && existing.variants.length > 0
+
+  const blocked = existing?.contract_ready === false
+    || existing?.purchasable === false
+
+  const skuSelector = usable || blocked
+    ? existing
+    : (fromRealApi && item.preview !== true
+      ? buildRealSkuSelector(item, skus)
+      : null)
+
+  return {
+    ...item,
+    id,
+    skus,
+    sku_selector: skuSelector,
+    display_price: catalogDisplayPrice(item),
+  }
 }
 
 function realCartSku() {
   const skus = Array.isArray(product.value?.skus) ? product.value.skus : []
   if (selectedVariantId.value) {
-    return skus.find((sku) => String(sku.id) === String(selectedVariantId.value)) || null
+    const [skuId, storeId] = String(selectedVariantId.value).split(':')
+    return skus.find((sku) => String(sku.id) === String(skuId) && (!storeId || String(sku.store_id) === String(storeId))) || null
   }
   return skus.length === 1 ? skus[0] : null
 }
@@ -295,18 +472,19 @@ async function putRealCartItem() {
   await consumerApi.cart.putItem({
     sku_id: String(sku.id),
     store_id: String(sku.store_id),
-    quantity: 1,
+    quantity: selectedQuantity.value,
     selected: true,
   })
   return true
 }
 
-function applyProduct(record) {
-  const normalized = normalizeProduct(record)
+function applyProduct(record, fromRealApi = false) {
+  const normalized = normalizeProduct(record, fromRealApi)
   if (!normalized) return false
   product.value = normalized
   selectedSku.value = ''
   selectedVariantId.value = ''
+  selectedQuantity.value = 1
   slide.value = 0
   error.value = ''
   return true
@@ -315,14 +493,18 @@ function applyProduct(record) {
 async function syncFavoriteState() {
   if (!hasRealConsumerApi() || !product.value?.id || !getConsumerToken()) {
     favorited.value = false
+    favoriteMerchantId.value = ''
     return
   }
   try {
     const data = await consumerApi.favorites.list({ page: 1, page_size: 100 })
     const list = Array.isArray(data?.items) ? data.items : []
-    favorited.value = list.some((row) => String(row.product_id) === String(product.value.id))
+    const row = list.find((item) => String(item.product_id) === String(product.value.id))
+    favorited.value = Boolean(row)
+    favoriteMerchantId.value = row?.merchant_id == null ? '' : String(row.merchant_id)
   } catch {
     favorited.value = false
+    favoriteMerchantId.value = ''
   }
 }
 
@@ -345,7 +527,7 @@ async function loadProduct() {
   error.value = ''
   favorited.value = false
   if (!hasRealConsumerApi()) {
-    const demo = buildProductFixtureDetail(productId.value) || buildProductFixtureDetail('fixture-apple')
+    const demo = buildProductFixtureDetail(productId.value)
     if (demo && applyProduct(demo)) {
       loading.value = false
       return
@@ -354,14 +536,13 @@ async function loadProduct() {
   try {
     const result = await consumerApi.products.detail(productId.value)
     const record = result?.record && typeof result.record === 'object' ? result.record : result
-    if (!applyProduct(record)) throw new Error('商品详情响应格式待确认。')
+    if (!applyProduct(record, true)) throw new Error('商品详情响应格式待确认。')
     await syncFavoriteState()
-    const merchantId = record?.merchant_id ?? record?.merchantId
-    if (merchantId != null && getConsumerToken()) {
-      consumerApi.browsingHistory.record({
-        merchant_id: String(merchantId),
-        product_id: String(productId.value),
-      }).catch(() => { /* browse record is best-effort when gate off */ })
+    if (getConsumerToken() && productId.value) {
+      const payload = { product_id: String(productId.value) }
+      const merchantId = record?.merchant_id ?? record?.merchantId
+      if (merchantId != null && String(merchantId).trim() !== '') payload.merchant_id = String(merchantId)
+      consumerApi.browsingHistory.record(payload).catch(() => { /* browse record is best-effort when gate off */ })
     }
   } catch (err) {
     product.value = null
@@ -383,11 +564,37 @@ function share() {
   toast('分享服务尚未接入')
 }
 
-function openSupport() {
-  uni.navigateTo({
-    url: '/pages/support/index',
-    fail: () => toast('客服入口尚未接通'),
-  })
+async function openSupport() {
+  if (!hasRealConsumerApi()) {
+    uni.navigateTo({
+      url: '/pages/support/index',
+      fail: () => toast('客服入口尚未接通'),
+    })
+    return
+  }
+  if (!getConsumerToken()) {
+    toast('请先登录后再联系商家')
+    return
+  }
+  if (!productId.value) {
+    toast('缺少商品编号')
+    return
+  }
+  try {
+    const data = await consumerApi.chatSessions.open({ product_id: String(productId.value) })
+    if (!data?.public_id) {
+      toast('未能打开商家会话')
+      return
+    }
+    uni.navigateTo({
+      url: `/pages/message-chat/index?id=${encodeURIComponent(data.public_id)}`,
+      fail: () => toast('私信聊天页尚未接通'),
+    })
+  } catch (err) {
+    if (err?.status === 401) toast(err?.message || '登录状态已失效')
+    else if (err?.status === 503) toast(err?.message || '聊天发送暂未开放')
+    else toast(err?.message || '联系商家失败')
+  }
 }
 
 function goCart() {
@@ -400,15 +607,30 @@ async function toggleFavorite() {
     toast('请先登录后再收藏')
     return
   }
-  if (favorited.value) {
-    uni.navigateTo({ url: '/pages/favorites/index' })
-    return
-  }
   favoriteBusy.value = true
   try {
+    if (favorited.value) {
+      if (!favoriteMerchantId.value) {
+        await syncFavoriteState()
+      }
+      if (!favoriteMerchantId.value) {
+        toast('取消收藏失败，请到收藏列表处理')
+        return
+      }
+      const data = await consumerApi.favorites.remove(favoriteMerchantId.value, product.value.id)
+      if (data?.removed === true) {
+        favorited.value = false
+        favoriteMerchantId.value = ''
+        toast('已取消收藏')
+      } else {
+        toast('取消收藏结果待确认')
+      }
+      return
+    }
     const data = await consumerApi.favorites.add(product.value.id)
     if (data?.product_id || data?.created_at) {
       favorited.value = true
+      favoriteMerchantId.value = data?.merchant_id == null ? favoriteMerchantId.value : String(data.merchant_id)
       toast(data?.preview ? '演示收藏已记录（非正式）' : '已收藏')
     } else {
       toast('收藏结果待确认')
@@ -417,7 +639,7 @@ async function toggleFavorite() {
     if (err?.status === 503) toast(err?.message || '收藏写入暂未开放')
     else if (err?.status === 404) toast(err?.message || '商品不可收藏或不存在')
     else if (err?.status === 401) toast(err?.message || '登录状态已失效')
-    else toast(err?.message || '收藏失败')
+    else toast(err?.message || (favorited.value ? '取消收藏失败' : '收藏失败'))
   } finally {
     favoriteBusy.value = false
   }
@@ -453,6 +675,7 @@ function onSkuConfirm(payload) {
   }
   selectedSku.value = payload.labelText || ''
   selectedVariantId.value = String(payload.variant.id)
+  selectedQuantity.value = Number(payload.quantity) > 0 ? Number(payload.quantity) : 1
   closeSku()
 
   if (payload.intent === 'select') {
@@ -476,13 +699,22 @@ function onSkuConfirm(payload) {
     return
   }
   if (payload.intent === 'buy') {
+    if (hasRealConsumerApi()) {
+      buyNow()
+      return
+    }
     toast('下单接口尚未接入')
   }
 }
 
+function selectedSkuId() {
+  if (selectedVariantId.value) return String(selectedVariantId.value).split(':')[0]
+  const skus = Array.isArray(product.value?.skus) ? product.value.skus : []
+  return skus.length === 1 ? String(skus[0].id) : ''
+}
+
 function openDelivery() {
-  const text = [deliveryRegion.value, deliveryEta.value].filter(Boolean).join(' · ')
-  toast(text || '配送说明待接口提供')
+  toast(deliveryRegion.value || '配送信息暂未提供')
 }
 
 function openReviews() {
@@ -511,6 +743,10 @@ async function addCart() {
       return
     }
     if (!requireLogin()) return
+    if (!realCartSku()) {
+      openSku('cart')
+      return
+    }
     try {
       const ok = await putRealCartItem()
       if (ok) toast('已加入购物车')
@@ -538,10 +774,37 @@ async function addCart() {
 async function buyNow() {
   if (hasRealConsumerApi()) {
     if (!requireLogin()) return
+    if (!realCartSku()) {
+      openSku('buy')
+      return
+    }
     try {
-      const ok = await putRealCartItem()
-      if (!ok) return
-      uni.navigateTo({ url: '/pages/cart/index' })
+      const sku = realCartSku()
+      const quantity = Number(selectedQuantity.value)
+
+      if (product.value?.preview
+          || product.value?.sku_selector?.purchasable === false
+          || product.value?.sku_selector?.contract_ready === false
+          || !sku?.id || !sku.store_id
+          || !Number.isInteger(quantity)
+          || quantity < 1 || quantity > 1000) {
+        toast('当前商品规格不可购买')
+        return
+      }
+
+      const params = [
+        ['mode', 'direct'],
+        ['product_id', product.value.id],
+        ['sku_id', sku.id],
+        ['store_id', sku.store_id],
+        ['quantity', quantity],
+      ].map(([key, value]) =>
+        `${key}=${encodeURIComponent(String(value))}`
+      ).join('&')
+
+      uni.navigateTo({
+        url: `/pages/confirm/index?${params}`
+      })
     } catch (err) {
       toast(err?.message || '暂时无法进入结算')
     }
@@ -564,7 +827,7 @@ async function buyNow() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

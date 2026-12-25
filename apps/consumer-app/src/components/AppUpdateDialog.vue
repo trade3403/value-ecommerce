@@ -41,6 +41,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import HomeButton from './HomeButton.vue'
 import { globalStateIcon } from '../utils/global-state.js'
@@ -82,7 +84,7 @@ function onUpdate() {
   const url = String(props.channelUrl || '').trim()
   if (!url || !/^https:\/\//i.test(url)) {
     emit('channel-blocked')
-    uni.showToast({ title: '更新渠道未确认，无法打开', icon: 'none' })
+    showConsumerToast({ title: '更新渠道未确认，无法打开', icon: 'none' })
     return
   }
   busy.value = true
@@ -95,7 +97,7 @@ function onUpdate() {
     if (typeof uni !== 'undefined' && typeof uni.setClipboardData === 'function') {
       uni.setClipboardData({
         data: url,
-        success: () => uni.showToast({ title: '已复制官方更新链接', icon: 'none' }),
+        success: () => showConsumerToast({ title: '已复制官方更新链接', icon: 'none' }),
       })
     }
   } finally {
@@ -223,4 +225,92 @@ function onUpdate() {
   font-size: calc(var(--or) * 26);
   color: var(--app-muted, #595959);
 }
+
+
+/* VE_DIALOG_V4: APP更新弹窗统一视觉 */
+
+.app-upd__mask {
+  background: rgba(0,0,0,.48);
+}
+
+.app-upd__panel {
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  max-height: 85vh;
+  max-height: 85dvh;
+}
+
+.app-upd__scroll {
+  max-height: 85vh;
+  max-height: 85dvh;
+  overscroll-behavior: contain;
+  border-radius: 24px;
+}
+
+.app-upd__card {
+  border-radius: 24px;
+  padding: 28px 24px 20px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.12);
+}
+
+.app-upd__icon-wrap {
+  width: 76px;
+  height: 76px;
+  margin-bottom: 18px;
+  background: #fff0f1;
+}
+
+.app-upd__icon {
+  width: 44px;
+  height: 44px;
+}
+
+.app-upd__title {
+  font-size: 20px;
+  line-height: 1.5;
+  font-weight: 700;
+}
+
+.app-upd__desc {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.app-upd__meta {
+  font-size: 12px;
+  color: #888;
+}
+
+.app-upd__notes {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #f7f7f7;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.app-upd__primary {
+  margin-top: 24px !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(
+    110deg,#ff2637,#e60012
+  ) !important;
+  font-size: 16px !important;
+}
+
+.app-upd__secondary {
+  margin-top: 12px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  border-radius: 999px !important;
+  background: #f5f5f5 !important;
+  color: #555 !important;
+  font-size: 14px !important;
+}
+
 </style>

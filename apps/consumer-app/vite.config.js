@@ -1085,6 +1085,14 @@ function consumerCatalogFixturePlugin() {
             }
           }
 
+          if (
+            hasRealConsumerApi()
+            && /^\/api\/app\/v1\/account\/security\/(forgot-password|change-password|change-phone|send-code|reset-password|delete-account)$/.test(pathOnly)
+          ) {
+            next()
+            return
+          }
+
           // B15 账户与安全：读可预览；写一律拒绝，禁止伪造成功
           if (pathOnly.startsWith('/api/app/v1/account/security') || pathOnly.startsWith('/api/app/v1/legal/') || pathOnly === '/api/app/v1/about') {
             const url = new URL(raw, 'http://localhost')
@@ -1704,7 +1712,12 @@ const consumerApiOrigin = String(process.env.CONSUMER_API_ORIGIN || '').trim().r
 export default defineConfig({
   base,
   define: {
-    'import.meta.env.VITE_CONSUMER_REAL_API': JSON.stringify(consumerApiOrigin ? '1' : '0'),
+    'import.meta.env.VITE_CONSUMER_REAL_API': JSON.stringify(
+      process.env.VITE_CONSUMER_REAL_API === '1'
+      || (process.env.VITE_CONSUMER_REAL_API !== '0' && Boolean(consumerApiOrigin))
+        ? '1'
+        : '0'
+    ),
   },
   build: { assetsDir: base === '/' ? 'consumer-app/assets' : 'assets' },
   plugins: [uniPlugin.default(), consumerCatalogFixturePlugin()],
@@ -1721,6 +1734,7 @@ export default defineConfig({
               const real = (
                 pathOnly === '/api/app/v1/orders'
                 || pathOnly === '/api/app/v1/orders/quote'
+                || pathOnly === '/api/app/v1/orders/direct-preview'
                 || pathOnly === '/api/app/v1/orders/drafts'
                 || /^\/api\/app\/v1\/orders\/[^/]+$/.test(pathOnly)
                 || /^\/api\/app\/v1\/orders\/[^/]+\/status-events$/.test(pathOnly)

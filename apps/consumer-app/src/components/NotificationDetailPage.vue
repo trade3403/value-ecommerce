@@ -31,23 +31,36 @@
           <view class="nd-card">
             <view class="nd-meta">
               <view class="nd-icon-wrap">
-                <image class="nd-icon" :src="icon('bell')" mode="aspectFit" />
+                <image class="nd-icon" :src="notice.category === 'order' ? assetUrl('static/message-center/premium-v2/order.svg') : icon('bell')" mode="aspectFit" />
               </view>
               <view class="nd-meta-copy">
-                <text class="nd-type">通知</text>
-                <text class="nd-time">{{ notice.published_at || notice.received_at || '' }}</text>
+                <text class="nd-type">{{ notice.category === 'order' ? '订单消息' : '系统通知' }}</text>
+                <text class="nd-time">{{ formatNoticeTime(notice.published_at || notice.received_at) }}</text>
               </view>
             </view>
 
             <text class="nd-title">{{ notice.title || '通知' }}</text>
             <!-- 纯文本渲染：禁止 v-html -->
             <text class="nd-body-text">{{ safeBody }}</text>
+            <button
+              v-if="notice.category === 'order' && notice.order_public_id"
+              class="nd-order-action"
+              @click="openRelatedOrder"
+            >
+              <image
+                class="nd-action-icon"
+                :src="assetUrl('static/message-center/premium-v2/order.svg')"
+                mode="aspectFit"
+              />
+              <text class="nd-action-label">查看订单详情</text>
+              <view class="nd-action-arrow" />
+            </button>
           </view>
 
           <view class="nd-info">
             <image class="nd-info-icon" :src="icon('info')" mode="aspectFit" />
             <text class="nd-info-text">
-              {{ notice.read_at ? `已读于 ${notice.read_at}` : '未读 · 打开本页将标记已读' }}
+              {{ notice.read_at ? `已读于 ${formatNoticeTime(notice.read_at)}` : '未读 · 打开本页将标记已读' }}
             </text>
           </view>
         </template>
@@ -57,6 +70,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -82,6 +97,15 @@ const safeBody = computed(() => {
   const raw = String(notice.value?.body_text || '')
   return raw.replace(/<\/?[^>]+>/g, '')
 })
+
+function formatNoticeTime(value) {
+  if (!value) return ''
+  const raw = String(value)
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) return raw
+  const pad = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 function icon(name) {
   const key = String(name || 'back').replace(/[^a-z0-9_-]/gi, '') || 'back'
@@ -120,6 +144,9 @@ function normalizeNotice(data) {
   if (!id) return null
   return {
     public_id: id,
+    category: data.category === 'order' ? 'order' : 'system',
+    order_public_id: /^[a-f0-9]{32}$/.test(String(data.order_public_id || ''))
+      ? String(data.order_public_id) : '',
     title: data.title == null ? '' : String(data.title),
     body_text: data.body_text == null ? '' : String(data.body_text),
     published_at: data.published_at == null ? '' : String(data.published_at),
@@ -181,6 +208,15 @@ async function loadDetail() {
   }
 }
 
+function openRelatedOrder() {
+  const id = notice.value?.order_public_id
+  if (!id || !/^[a-f0-9]{32}$/.test(id)) return
+  uni.navigateTo({
+    url: `/pages/order/index?id=${encodeURIComponent(id)}`,
+    fail: () => toast('订单详情暂不可用'),
+  })
+}
+
 function reload() {
   markAttempted.value = false
   return loadDetail()
@@ -196,7 +232,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

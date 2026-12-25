@@ -1,5 +1,5 @@
 /**
- * C09-1 贡献值投影：仅展示契约字段，不编造兑换/收益/类别。
+ * C09-1 消费值投影：仅展示契约字段，不编造兑换/收益/类别。
  * 兼容本地 overview fixture（含 display_balance / title / category）。
  */
 
@@ -44,7 +44,7 @@ function formatOccurredAt(value) {
 const DEFAULT_SHORTCUTS = [
   { id: 'ledger', label: '明细记录', icon: 'ledger', path: '/pages/ledger/index' },
   { id: 'rules', label: '规则说明', icon: 'rules', path: '/pages/rules/index' },
-  { id: 'coupons', label: '代金券', icon: 'voucher', path: '/pages/coupons/index' },
+  { id: 'coupons', label: '消费券', icon: 'voucher', path: '/pages/coupons/index' },
   { id: 'help', label: '常见问题', icon: 'help', path: '/pages/faq/index' },
 ]
 
@@ -61,7 +61,7 @@ export function mapContributionEntry(item) {
   }
   return {
     id,
-    title: item.title || '贡献值变动',
+    title: item.title || '消费值变动',
     occurred_at: formatOccurredAt(item.created_at || item.occurred_at),
     delta: Number.isFinite(deltaNum) ? deltaNum : delta,
     display_delta: item.display_delta || formatDelta(delta),
@@ -82,9 +82,9 @@ export function mapContributionAccount(account) {
   return {
     balance,
     display_balance: account.display_balance || formatInteger(balance),
-    balance_label: account.balance_label || '我的贡献值',
+    balance_label: account.balance_label || '我的消费值',
     balance_note: account.balance_note
-      || (account.preview ? '' : '账本整数单位，不含兑换或收益说明'),
+      || (account.preview ? '' : ''),
     revision: account.revision != null ? String(account.revision) : '',
     created_at: account.created_at || '',
     shortcuts,
@@ -117,13 +117,13 @@ export function emptyContributionOverview(message = '') {
     account: {
       balance: null,
       display_balance: '—',
-      balance_label: '我的贡献值',
-      balance_note: message || '暂无可用贡献值账户',
+      balance_label: '我的消费值',
+      balance_note: message || '暂无可用消费值账户',
       shortcuts: DEFAULT_SHORTCUTS,
       benefit: null,
       footer_note: '',
       preview: true,
-      note: message || '贡献值仅展示已确认账本记录；缺账户时不虚构余额。',
+      note: message || '消费值仅展示已确认记录；暂无账户时不显示余额。',
     },
     recent_entries: [],
     preview: true,

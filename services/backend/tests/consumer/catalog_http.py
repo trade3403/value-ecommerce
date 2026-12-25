@@ -50,10 +50,11 @@ if sys.argv[1] == "enabled":
     req("search", 422, keyword=" ")
     req("search", 422, keyword="CI", merchant_id=994001)
     listing = req("products", merchant_public_id=merchant)
-    assert listing["total"] == "2"
-    assert [row["id"] for row in listing["items"]] == ["994010", product]
-    assert req("products", merchant_public_id=merchant, page=2, page_size=1)["items"][0]["id"] == product
-    assert req("products", merchant_public_id=merchant, page=3, page_size=1)["items"] == []
+    assert listing["total"] == "3"
+    assert [row["id"] for row in listing["items"]] == ["994010", "994005", product]
+    assert req("products", merchant_public_id=merchant, page=2, page_size=1)["items"][0]["id"] == "994005"
+    assert req("products", merchant_public_id=merchant, page=3, page_size=1)["items"][0]["id"] == product
+    assert req("products", merchant_public_id=merchant, page=4, page_size=1)["items"] == []
     assert req("products", keyword="%_!")["items"][0]["id"] == product
     detail = req("products/" + product)
     assert detail["min_price"] == "12.34"
@@ -61,23 +62,30 @@ if sys.argv[1] == "enabled":
     assert [sku["id"] for sku in detail["skus"]] == [product, "994013"]
     assert not {"cost_price","merchant_id","cover_key"} & set(detail)
     assert detail["cover_url"] == "/api/app/v1/products/994001/cover"
+    assert detail["gallery_images"] == [] and detail["detail_images"] == []
+    req("products/994001/media/1", 404)
     fixture = pathlib.Path(os.environ["VALUE_CATALOG_IMAGE_ROOT"]) / ("a"*32 + ".png")
     assert req("products/994001/cover") == hashlib.sha256(fixture.read_bytes()).hexdigest()
-    for hidden in ["994002","994003","994004","994005","994006","994007","994008","994009","994011","994012","994014"]:
+    req("products/994005")
+    for hidden in ["994002","994003","994004","994006","994007","994008","994009","994011","994012","994014"]:
         req("products/" + hidden, 404)
     req("products/994009/cover", 404)
     req("products/994010/cover", 404)
     req("products/18446744073709551616", 422)
-    for invalid in [{"page":0},{"page_size":101},{"merchant_id":994001},{"object_key":"private"},{"category_id":"18446744073709551616"}]:
+    for invalid in [{"page":0},{"page_size":101},{"merchant_id":994001},{"object_key":"private"},{"category_id":"18446744073709551616"},{"sort":"hot"},{"min_price":"12.345"}]:
         req("products",422,**invalid)
+    priced = req("products", merchant_public_id=merchant, sort="price", order="asc")
+    assert priced["total"] == "3" and len(priced["items"]) == 3
+    req("search", keyword="CI", sort="sales")
     req("products/994001/cover",422,object_key="private")
     categories = req("categories",merchant_public_id=merchant)
-    assert categories["total"] == "1" and categories["items"][0]["product_count"] == "2"
+    assert categories["total"] == "1" and categories["items"][0]["product_count"] == "3"
+    assert categories["items"][0]["id"] == "994103"
     assert req("merchants",merchant_public_id=merchant)["total"] == "1"
-    assert req("merchants/"+merchant)["product_count"] == "2"
+    assert req("merchants/"+merchant)["product_count"] == "3"
     assert req("stores",merchant_public_id=merchant)["total"] == "1"
     assert req("stores/994001")["merchant_public_id"] == merchant
-    assert req("products",store_id="994001",category_id="994001",merchant_public_id=merchant)["total"] == "2"
+    assert req("products",store_id="994001",category_id="994103",merchant_public_id=merchant)["total"] == "3"
     req("stores/994002",404)
     req("merchants/catalog-ci-draft",404)
 elif sys.argv[1] == "revoked":

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace app\consumer;
 
+require_once __DIR__ . '/ConsumerCapability.php';
+
 use think\Request;
 use think\Response;
 
@@ -20,10 +22,96 @@ final class ConsumerProfileController
 
     private static function profile(array $ctx): Response
     {
-        $q = $ctx['db']->prepare('SELECT public_id,nickname,created_at,updated_at FROM users WHERE id=CAST(? AS UNSIGNED) AND status=1');
+        $q = $ctx['db']->prepare('SELECT u.public_id,u.nickname,u.avatar_key,u.created_at,u.updated_at,c.login_name AS login FROM users u LEFT JOIN auth_credentials c ON c.user_id=u.id WHERE u.id=CAST(? AS UNSIGNED) AND u.status=1');
         $q->execute([$ctx['session']['user_id']]);
         $row = $q->fetch();
-        return $row ? self::reply(['data' => $row]) : self::error('UNAUTHENTICATED', 401);
+        if (!$row) {
+            return self::error('UNAUTHENTICATED', 401);
+        }
+        require_once __DIR__.'/ConsumerAvatar.php';
+        $row['avatar_url'] = ConsumerAvatar::publicUrl($row['avatar_key'] ?? null);
+        unset($row['avatar_key']);
+        return self::reply(['data' => $row]);
+    }
+
+    public static function uploadAvatar(Request $request): Response
+    {
+        if ($request->get(false) !== []) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+        $length = $request->header('content-length', '');
+        require_once __DIR__.'/ConsumerAvatar.php';
+        if ($length !== '' && (!ctype_digit((string) $length) || (int) $length > ConsumerAvatar::MAX_BYTES)) {
+            return self::error('IMAGE_INPUT_SIZE', 422);
+        }
+        $bytes = (string) $request->getContent();
+        if ($bytes === '' || strlen($bytes) > ConsumerAvatar::MAX_BYTES) {
+            return self::error('IMAGE_INPUT_SIZE', 422);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $db = $ctx['db'];
+        try {
+            $db->beginTransaction();
+            if (!ConsumerAuthService::recheckConsumerSession($db, $request, (string) $ctx['session']['user_id'])) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED', 401);
+            }
+            ConsumerAvatar::store($db, (string) $ctx['session']['user_id'], (string) $request->header('content-type', ''), $bytes);
+            $db->commit();
+            return self::profile($ctx);
+        } catch (\InvalidArgumentException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $code = $e->getMessage();
+            $allowed = ['IMAGE_INPUT_SIZE', 'IMAGE_UNSUPPORTED_TYPE', 'IMAGE_MIME_MISMATCH', 'IMAGE_DIMENSIONS', 'IMAGE_DECODE_FAILED', 'IMAGE_ENCODE_FAILED', 'INVALID_IMAGE'];
+            return self::error(in_array($code, $allowed, true) ? $code : 'INVALID_IMAGE', 422);
+        } catch (\Throwable) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function showAvatar(Request $request): Response
+    {
+        if ($request->get(false) !== [] || trim((string) $request->getContent()) !== '') {
+            return self::error('INVALID_REQUEST', 422);
+        }
+        $file = (string) $request->route('file');
+        require_once __DIR__.'/ConsumerAvatar.php';
+        try {
+            $host = getenv('VALUE_DB_HOST');
+            $name = getenv('VALUE_DB_NAME');
+            $user = getenv('VALUE_DB_USER');
+            $password = getenv('VALUE_DB_PASSWORD');
+            $port = getenv('VALUE_DB_PORT') ?: '3306';
+            if (!$host || !$name || !$user || $password === false) {
+                throw new \RuntimeException('Database unavailable');
+            }
+            $db = new \PDO("mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4", $user, $password, [
+                \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+                \PDO::ATTR_EMULATE_PREPARES => false,
+                \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
+                \PDO::ATTR_TIMEOUT => 3,
+            ]);
+            $data = ConsumerAvatar::read($db, $file);
+            return \think\Response::create($data['bytes'], 'html', 200)->header([
+                'Content-Type' => $data['mime_type'],
+                'Content-Length' => (string) strlen($data['bytes']),
+                'Cache-Control' => 'no-store',
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Disposition' => 'inline',
+            ]);
+        } catch (\DomainException) {
+            return self::error('NOT_FOUND', 404);
+        } catch (\Throwable) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
     }
 
     public static function show(Request $request): Response
@@ -165,13 +253,13 @@ final class ConsumerProfileController
         $db=$ctx['db'];
         try {
             $db->beginTransaction();
-            $scope=' FROM merchant_onboarding_requests WHERE applicant_user_id=CAST(? AS UNSIGNED) AND submitted_at IS NOT NULL AND review_status<>?';
+            $scope=' FROM merchant_onboarding_requests r JOIN merchants m ON m.id=r.merchant_id WHERE r.applicant_user_id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL AND r.review_status<>?';
             $args=[$ctx['session']['user_id'],'draft'];
-            if ($from!==null) {$scope.=' AND submitted_at>=?';$args[]=$from.' 00:00:00';}
-            if ($to!==null) {$scope.=' AND submitted_at<=?';$args[]=$to.' 23:59:59';}
+            if ($from!==null) {$scope.=' AND r.submitted_at>=?';$args[]=$from.' 00:00:00';}
+            if ($to!==null) {$scope.=' AND r.submitted_at<=?';$args[]=$to.' 23:59:59';}
             $q=$db->prepare('SELECT COUNT(*)'.$scope);$q->execute($args);$total=(string)$q->fetchColumn();
             $dir=$sort==='oldest'?'ASC':'DESC';
-            $q=$db->prepare('SELECT CAST(id AS CHAR) AS id,legal_name,merchant_kind,review_status,submitted_at,reviewed_at'.$scope.' ORDER BY submitted_at '.$dir.',id '.$dir.' LIMIT '.$size.' OFFSET '.(($page-1)*$size));
+            $q=$db->prepare('SELECT CAST(r.id AS CHAR) AS id,r.legal_name,r.merchant_kind,r.review_status,r.submitted_at,r.reviewed_at,m.public_id AS merchant_public_id,m.name AS merchant_name'.$scope.' ORDER BY r.submitted_at '.$dir.',r.id '.$dir.' LIMIT '.$size.' OFFSET '.(($page-1)*$size));
             $q->execute($args);$items=$q->fetchAll(\PDO::FETCH_ASSOC);
             $db->commit();
             return self::reply(['data'=>['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>$size]]);
@@ -218,7 +306,7 @@ final class ConsumerProfileController
     /** Create only an own reference to a currently eligible public catalog product. */
     public static function addFavorite(Request $request): Response
     {
-        if (getenv('CONSUMER_FAVORITES_WRITE_ENABLED') !== '1' || getenv('CONSUMER_CATALOG_ENABLED') !== '1') {
+        if (getenv('CONSUMER_FAVORITES_WRITE_ENABLED') !== '1' || !ConsumerCapability::enabledUnlessOff('CONSUMER_CATALOG_ENABLED')) {
             return self::error('CAPABILITY_DISABLED',503);
         }
         $product=$request->route('product_id');

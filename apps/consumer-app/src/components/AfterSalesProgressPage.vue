@@ -30,7 +30,7 @@
             <image class="asp-status-icon" :src="icon('clock')" mode="aspectFit" />
           </view>
           <view class="asp-status-copy">
-            <text class="asp-status-title">{{ displayState || '售后进度' }}</text>
+            <text class="asp-status-title">{{ displayStateLabel }}</text>
             <text class="asp-status-desc">状态以服务端为准，申请金额不表示退款到账</text>
           </view>
         </view>
@@ -57,11 +57,11 @@
           </view>
           <view v-if="detail?.request_kind" class="asp-row">
             <text class="asp-row-key">申请类型</text>
-            <text class="asp-row-value">{{ detail.request_kind }}</text>
+            <text class="asp-row-value">{{ afterSalesKindLabel(detail.request_kind) }}</text>
           </view>
           <view v-if="detail?.reason_code" class="asp-row">
-            <text class="asp-row-key">原因编码</text>
-            <text class="asp-row-value">{{ detail.reason_code }}</text>
+            <text class="asp-row-key">申请原因</text>
+            <text class="asp-row-value">{{ afterSalesReasonLabel(detail.reason_code) }}</text>
           </view>
           <view v-if="detail?.buyer_explanation" class="asp-row">
             <text class="asp-row-key">买家说明</text>
@@ -73,11 +73,11 @@
           </view>
           <view v-if="detail?.submitted_at" class="asp-row">
             <text class="asp-row-key">提交时间</text>
-            <text class="asp-row-value">{{ detail.submitted_at }}</text>
+            <text class="asp-row-value">{{ formatDisplayTime(detail.submitted_at) }}</text>
           </view>
           <view v-if="!detail && hintState" class="asp-row">
             <text class="asp-row-key">列表状态</text>
-            <text class="asp-row-value">{{ hintState }}</text>
+            <text class="asp-row-value">{{ afterSalesStateLabel(hintState) }}</text>
           </view>
           <text class="asp-amount-note">申请退款金额不等于实际到账</text>
         </view>
@@ -122,11 +122,11 @@
               :class="{ 'is-latest': index === 0 }"
             >
               <view class="asp-node" />
-              <text class="asp-event-title">{{ event.event_kind || '状态变更' }}</text>
+              <text class="asp-event-title">{{ afterSalesEventLabel(event.event_kind) }}</text>
               <text class="asp-event-desc">
                 {{ formatTransition(event.from_state, event.to_state) }}
               </text>
-              <text class="asp-event-time">{{ event.created_at || '' }}</text>
+              <text class="asp-event-time">{{ formatDisplayTime(event.created_at, '') }}</text>
             </view>
           </view>
           <view v-else class="asp-empty-events">暂无处理记录</view>
@@ -169,6 +169,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import AppGlobalState from './AppGlobalState.vue'
@@ -179,6 +181,14 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { classifyApiError } from '../utils/global-state.js'
+import {
+  afterSalesEventLabel,
+  afterSalesKindLabel,
+  afterSalesReasonLabel,
+  afterSalesStateLabel,
+  currencyAmountLabel,
+  formatDisplayTime,
+} from '../utils/display-labels.js'
 
 /**
  * B9-09 / C06-1 / C04-2 售后进度：
@@ -222,17 +232,17 @@ const displayOrderId = computed(() => (detail.value?.order_id ? String(detail.va
 const latestState = computed(() => {
   const first = events.value[0]
   if (!first) return detail.value?.state || hintState.value || ''
-  return first.to_state || first.event_kind || detail.value?.state || hintState.value || ''
+  return first.to_state || detail.value?.state || hintState.value || ''
 })
 const displayState = computed(() => detail.value?.state || latestState.value || '')
+const displayStateLabel = computed(() => (
+  displayState.value ? afterSalesStateLabel(displayState.value) : '售后进度'
+))
 const canWithdraw = computed(() => String(displayState.value || '') === 'submitted' && !!orderId.value && !!refundId.value)
 const requestedAmountLabel = computed(() => {
   const amount = detail.value?.requested_amount
   if (amount == null || amount === '') return ''
-  const code = detail.value?.currency_code == null || detail.value.currency_code === ''
-    ? ''
-    : String(detail.value.currency_code)
-  return code ? `${code} ${String(amount)}` : String(amount)
+  return currencyAmountLabel(amount, detail.value?.currency_code)
 })
 
 function icon(name) {
@@ -241,8 +251,8 @@ function icon(name) {
 }
 
 function formatTransition(fromState, toState) {
-  const from = fromState == null || fromState === '' ? '—' : String(fromState)
-  const to = toState == null || toState === '' ? '—' : String(toState)
+  const from = fromState == null || fromState === '' ? '—' : afterSalesStateLabel(fromState)
+  const to = toState == null || toState === '' ? '—' : afterSalesStateLabel(toState)
   return `${from} → ${to}`
 }
 
@@ -478,7 +488,7 @@ function backToRecords() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

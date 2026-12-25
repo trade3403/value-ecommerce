@@ -22,10 +22,10 @@
         />
         <AppListState
           v-else-if="error"
-          kind="error"
+          :kind="needLogin ? 'unauthorized' : 'error'"
           :title="error"
-          action-label="重试"
-          @action="loadCart"
+          :action-label="needLogin ? '立即登录' : '重试'"
+          @action="needLogin ? goLogin() : loadCart()"
         />
         <AppListState
           v-else-if="!groups.length"
@@ -149,6 +149,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -160,12 +162,15 @@ import { consumerApi } from '../api/consumer.js'
 import { getConsumerToken } from '../api/client.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { adaptCartSnapshot } from '../utils/cart-snapshot-map.js'
-import { assetUrl } from '../utils/assets.js'
+import { catalogMediaUrl } from '../utils/assets.js'
 import { openTabPage } from '../utils/tab.js'
+import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../utils/consumer-login.js'
 
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+const needLogin = ref(false)
+let loginRedirected = false
 const managing = ref(false)
 const groups = ref([])
 const summary = ref(null)
@@ -182,9 +187,7 @@ const displayTotal = computed(() => {
 })
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function applySnapshot(data) {
@@ -213,25 +216,45 @@ function applySnapshot(data) {
   preview.value = Boolean(data?.preview || data?.source === 'ui_fixture')
 }
 
+function goLogin() {
+  goConsumerLogin()
+}
+
 async function loadCart({ silent = false } = {}) {
   if (!silent) loading.value = true
   error.value = ''
+  needLogin.value = false
   try {
-    if (hasRealConsumerApi() && !getConsumerToken()) {
+    if (needsConsumerLogin()) {
       groups.value = []
       summary.value = null
+      needLogin.value = true
       error.value = '请先登录后再查看购物车。'
+      if (!loginRedirected) {
+        loginRedirected = true
+        goConsumerLogin()
+      }
       return
     }
+    loginRedirected = false
     const payload = hasRealConsumerApi()
       ? await consumerApi.cart.get({ page: 1, page_size: 100 })
-      : await consumerApi.cart.get({ reset: 1 })
+      : await consumerApi.cart.get({ page: 1, page_size: 100 })
     const snapshot = adaptCartSnapshot(payload)
     if (!snapshot || !Array.isArray(snapshot.groups)) throw new Error('购物车响应格式待确认。')
     applySnapshot(snapshot)
   } catch (err) {
     groups.value = []
     summary.value = null
+    if (isConsumerUnauthenticated(err)) {
+      needLogin.value = true
+      error.value = '请先登录后再查看购物车。'
+      if (!loginRedirected) {
+        loginRedirected = true
+        goConsumerLogin()
+      }
+      return
+    }
     error.value = err?.status === 404
       ? '购物车接口尚未开放。'
       : (err?.message || '购物车服务暂不可用。')
@@ -344,7 +367,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onShow(() => {

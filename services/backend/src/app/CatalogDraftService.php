@@ -85,14 +85,15 @@ final class CatalogDraftService
             if (array_key_exists('attributes',$previous)&&!array_key_exists('attributes',$input)) self::fail('ATTRIBUTES_REQUIRED');
             if (array_key_exists('specifications',$previous)&&!array_key_exists('specifications',$input)) self::fail('SPECIFICATIONS_REQUIRED');
             if (array_key_exists('media',$previous)&&!array_key_exists('media',$input)) self::fail('MEDIA_REQUIRED');
+            if ((array_key_exists('shipping_mode',$previous)||array_key_exists('free_shipping',$previous))&&(!array_key_exists('shipping_mode',$input)||!array_key_exists('free_shipping',$input))) self::fail('SHIPPING_REQUIRED');
         }
         if ($product!==null) {
             if ($q('SELECT id FROM products WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$product])->fetchColumn()===false) self::fail('NOT_FOUND');
             if ($draft===null && $q('SELECT id FROM catalog_product_drafts WHERE merchant_id=? AND product_id=? FOR UPDATE',[$merchant,$product])->fetchColumn()!==false) self::fail('DRAFT_EXISTS');
         }
-        if ($q('SELECT id FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$input['category_id']])->fetchColumn()===false) self::fail('NOT_FOUND');
+        if ($input['category_id']!==null && $q('SELECT id FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$input['category_id']])->fetchColumn()===false) self::fail('NOT_FOUND');
         if ($q('SELECT leaf.id FROM platform_catalog_categories leaf JOIN platform_catalog_categories parent ON parent.id=leaf.parent_id JOIN platform_catalog_categories root ON root.id=parent.parent_id AND root.parent_id IS NULL WHERE leaf.id=? AND NOT EXISTS (SELECT 1 FROM platform_catalog_categories child WHERE child.parent_id=leaf.id) FOR UPDATE',[$input['platform_category_id']])->fetchColumn()===false) self::fail('INVALID_CATEGORY');
-        if ($input['brand_id']!==null && $q('SELECT id FROM catalog_brands WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$input['brand_id']])->fetchColumn()===false) self::fail('NOT_FOUND');
+        if ($input['brand_id']!==null && $q("SELECT id FROM platform_catalog_brands WHERE id=? AND status='active' FOR UPDATE",[$input['brand_id']])->fetchColumn()===false) self::fail('NOT_FOUND');
         if (isset($input['attributes']['spu_code'])) {
             $existing=$q('SELECT CAST(id AS CHAR) FROM products WHERE merchant_id=? AND spu_code=? FOR UPDATE',[$merchant,$input['attributes']['spu_code']])->fetchColumn();
             if ($existing!==false && $existing!==$product) self::fail('SPU_CODE_CONFLICT');
@@ -119,6 +120,7 @@ final class CatalogDraftService
                 foreach ($live['skus'] as $sku) if (!in_array($sku['id'],$ids,true)) self::fail('PREFILL_INCOMPLETE');
             }
             if (array_key_exists('media',$live)&&!array_key_exists('media',$input)) self::fail('MEDIA_REQUIRED');
+            if ((array_key_exists('shipping_mode',$live)||array_key_exists('free_shipping',$live))&&(!array_key_exists('shipping_mode',$input)||!array_key_exists('free_shipping',$input))) self::fail('SHIPPING_REQUIRED');
         }
         // Explicit image removal remains allowed, but a formal SKU carrying
         // an image cannot be silently omitted before SKU deletion is approved.

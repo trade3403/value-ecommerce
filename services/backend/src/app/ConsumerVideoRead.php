@@ -34,13 +34,80 @@ final class ConsumerVideoRead
             AND NOT EXISTS (SELECT 1 FROM video_versions n WHERE n.merchant_id=v.merchant_id AND n.video_id=v.video_id
                 AND n.id>v.id AND BINARY n.state='published' AND EXISTS
                 (SELECT 1 FROM video_review_requests r WHERE r.merchant_id=n.merchant_id AND r.version_id=n.id AND BINARY r.state='approved'))";
-        $fields='SELECT CAST(c.id AS CHAR) AS id,CAST(v.id AS CHAR) AS version_id,v.title';
+        $fields='SELECT CAST(c.id AS CHAR) AS id,CAST(v.id AS CHAR) AS version_id,v.title,
+        v.description,v.cover_key,
+        CAST(v.merchant_id AS CHAR) AS merchant_id';
         $duration=static function(PDO $db,string $versionId):?int {
             $ready=(int)self::q($db,"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='video_playback_assets'")->fetchColumn()===1;
             if (!$ready) return null;
             $value=self::q($db,'SELECT duration_ms FROM video_playback_assets WHERE version_id=CAST(? AS UNSIGNED) LIMIT 1',[$versionId])->fetchColumn();
             return $value===false?null:(int)$value;
         };
+
+        $decorate=static function(
+            PDO $db,array $row
+        ) use ($duration):array {
+            $row['duration_ms']=$duration(
+                $db,$row['version_id']
+            );
+
+            $row['cover_url']=null;
+
+            $key=$row['cover_key']??null;
+
+            $prefix='covers/'.
+                $row['merchant_id'].'-'.
+                $row['version_id'].'-';
+
+            $pattern='~\A'.
+                preg_quote($prefix,'~').
+                '[a-f0-9]{64}\.(jpg|png|webp)\z~D';
+
+            if (getenv('CONSUMER_VIDEO_PLAYBACK_ENABLED')==='1'
+                && is_string($key)
+                && preg_match($pattern,$key)
+                && $row['duration_ms']!==null) {
+
+                $binding=self::q(
+                    $db,
+                    "SELECT 1
+                     FROM video_playback_assets a
+                     JOIN video_versions v
+                       ON v.id=a.version_id
+                      AND v.merchant_id=a.merchant_id
+                      AND v.video_id=a.video_id
+                     WHERE a.merchant_id=?
+                       AND a.video_id=?
+                       AND a.version_id=?
+                       AND BINARY a.content_sha256=
+                           BINARY v.content_hash
+                     LIMIT 1",
+                    [
+                        $row['merchant_id'],
+                        $row['id'],
+                        $row['version_id']
+                    ]
+                )->fetchColumn();
+
+                if ($binding!==false) {
+                    $row['cover_url']=
+                        '/api/app/v1/videos/'.
+                        rawurlencode($row['id']).
+                        '/cover';
+                }
+            }
+
+            $row['description']=
+                (string)($row['description']??'');
+
+            unset(
+                $row['cover_key'],
+                $row['merchant_id']
+            );
+
+            return $row;
+        };
+
         if ($action!=='list') {
             $id=$query['id']??null;
             if (!is_string($id)||!preg_match('/^[1-9][0-9]{0,19}$/D',$id)
@@ -48,8 +115,7 @@ final class ConsumerVideoRead
             $row=self::q($db,$fields.$scope.' AND c.id=CAST(? AS UNSIGNED)',[$id])->fetch(PDO::FETCH_ASSOC);
             if (!$row) throw new DomainException('NOT_FOUND');
             if ($action==='detail') {
-                $row['duration_ms']=$duration($db,$row['version_id']);
-                return $row;
+                return $decorate($db,$row);
             }
             if ($action!=='products') throw new InvalidArgumentException('INVALID_REQUEST');
             $links=self::q($db,'SELECT CAST(product_id AS CHAR) FROM video_version_products WHERE merchant_id=(SELECT merchant_id FROM video_content WHERE id=CAST(? AS UNSIGNED)) AND version_id=CAST(? AS UNSIGNED) ORDER BY product_id LIMIT 101',[$id,$row['version_id']])->fetchAll(PDO::FETCH_COLUMN);
@@ -70,7 +136,7 @@ final class ConsumerVideoRead
         $total=(string)self::q($db,'SELECT COUNT(*)'.$scope)->fetchColumn();
         $items=self::q($db,$fields.$scope.' ORDER BY c.id DESC LIMIT '.$size.' OFFSET '.(($page-1)*$size))->fetchAll(PDO::FETCH_ASSOC);
         foreach ($items as &$item) {
-            $item['duration_ms']=$duration($db,$item['version_id']);
+            $item=$decorate($db,$item);
         }
         unset($item);
         return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>$size];

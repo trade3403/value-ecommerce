@@ -48,7 +48,7 @@ else:
         req('POST','favorites/994001',401,token=token,code='UNAUTHENTICATED')
     req('POST','favorites/994001?user_id=1',422,code='INVALID_REQUEST')
     req('POST','favorites/994001',422,body={'merchant_id':'994002'},code='INVALID_REQUEST')
-    for hidden in ['994002','994003','994004','994005','994006','994007','994008','994009','994011','994012','18446744073709551616']:
+    for hidden in ['994002','994003','994004','994006','994007','994008','994009','994011','994012','18446744073709551616']:
         req('POST','favorites/'+hidden,404,code='NOT_FOUND')
     row=req('POST','favorites/994001',200)
     assert row['merchant_id']=='994001' and row['product_id']=='994001'
@@ -88,8 +88,9 @@ else:
     assert p['goods_amount']=='1999999999999.98' and len(p['items'])==1
     assert p['items'][0]['unit_price']=='999999999999.99' and p['items'][0]['line_amount']==p['goods_amount']
     assert p['address_id']==own and p['store_id']=='994001' and p['merchant_id']=='994001' and p['merchant_public_id']=='catalog-ci-merchant'
-    assert p['status']=='subtotal_only' and p['delivery_status']=='unverified' and p['can_create_order'] is False
-    assert all(p[k] is None for k in ['shipping_amount','discount_amount','voucher_amount','payable_amount'])
+    assert p['status']=='ready' and p['delivery_status']=='local' and p['can_create_order'] is True
+    assert p['shipping_amount']=='0.00' and p['payable_amount']==p['goods_amount']
+    assert p['discount_amount'] is None and p['voucher_amount'] is None
     assert preview(foreign,token=other)['goods_amount']=='37.02'
     assert preview(own)==p
     def confirm(snapshot,status=200,token=owner,address_id=own,code=None):

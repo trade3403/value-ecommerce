@@ -7,6 +7,7 @@
     <template #nav>
       <view class="mall-hero">
         <view class="mall-brand">
+          <image class="mall-header-gift" :src="assetUrl('static/mall/premium-v2/header-gift.png')" mode="aspectFit" aria-hidden="true" />
           <view class="mall-brand-left">
             <image
               class="mall-brand-logo"
@@ -33,8 +34,8 @@
           <view class="mall-search-icon"><HomeIcon name="search" inherit-size /></view>
           <input
             v-model="keyword"
-            aria-label="搜索商品、品牌、店铺"
-            placeholder="搜索商品、品牌、店铺"
+            aria-label="搜索商品、商家、服务"
+            placeholder="搜索商品、商家、服务"
             confirm-type="search"
             :maxlength="80"
             @confirm="search"
@@ -45,22 +46,25 @@
     </template>
 
     <view class="mall-body">
-      <view class="mall-categories">
-        <HomeButton
-          v-for="cat in categories"
-          :key="cat.label"
-          class="mall-category"
-          :class="{ 'is-active': selectedCategory === cat.label }"
-          :aria-label="cat.label"
-          :aria-pressed="selectedCategory === cat.label"
-          @click="selectCategory(cat)"
-        >
-          <view class="mall-category-icon" :class="'tone-' + cat.tone">
-            <view class="mall-category-glyph"><HomeIcon :name="cat.icon" inherit-size /></view>
-          </view>
-          <text class="mall-category-label">{{ cat.label }}</text>
-        </HomeButton>
-      </view>
+      <scroll-view scroll-x class="mall-categories-scroll" :show-scrollbar="false">
+        <view class="mall-categories">
+          <HomeButton
+            v-for="cat in categories"
+            :key="cat.label"
+            class="mall-category"
+            :class="{ 'is-active': selectedCategory === cat.label }"
+            :aria-label="cat.label"
+            :aria-pressed="selectedCategory === cat.label"
+            @click="selectCategory(cat)"
+          >
+            <view class="mall-category-icon" :class="'tone-' + cat.tone">
+              <image v-if="premiumIcon(cat.label)" class="mall-premium-icon" :src="premiumIcon(cat.label)" mode="aspectFit" />
+              <view v-else class="mall-category-glyph"><HomeIcon :name="cat.icon" inherit-size /></view>
+            </view>
+            <text class="mall-category-label">{{ cat.label }}</text>
+          </HomeButton>
+        </view>
+      </scroll-view>
 
       <HomeButton class="mall-promo" aria-label="品质好物优选商城，立即选购" @click="go('search')">
         <view class="mall-promo-copy">
@@ -70,7 +74,7 @@
         </view>
         <image
           class="mall-promo-art"
-          :src="assetUrl('static/mall/promo-cart.svg')"
+          :src="assetUrl('static/mall/premium-v2/promo-products.webp')"
           mode="aspectFit"
           aria-hidden="true"
         />
@@ -120,19 +124,19 @@
               mode="aspectFill"
             />
             <view v-else class="mall-cover-fallback"><HomeIcon name="bag" /></view>
+            <view
+              class="mall-cart-btn"
+              aria-label="加入购物车"
+              @click.stop="addCart(product)"
+            >
+              <view class="mall-cart-glyph"><HomeIcon name="cart" inherit-size /></view>
+            </view>
           </view>
           <view class="mall-product-body">
             <text class="mall-product-name">{{ product.name }}</text>
-            <text class="mall-product-desc">{{ product.summary || '商品说明待接口提供' }}</text>
+            <text v-if="product.summary" class="mall-product-desc">{{ product.summary }}</text>
             <view class="mall-product-foot">
               <text class="mall-product-price">{{ formatPrice(product) }}</text>
-              <view
-                class="mall-cart-btn"
-                aria-label="加入购物车"
-                @click.stop="addCart(product)"
-              >
-                <HomeIcon name="bag" />
-              </view>
             </view>
           </view>
         </HomeButton>
@@ -142,6 +146,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -149,22 +155,37 @@ import AppListState from './AppListState.vue'
 import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import { consumerApi } from '../api/consumer.js'
-import { getConsumerToken } from '../api/client.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { catalogDisplayPrice } from '../utils/cart-snapshot-map.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { runCatalogAddToCart } from '../utils/add-to-cart.js'
 
-const categories = [
-  { label: '全部分类', icon: 'cat-grid-white', tone: 'all', route: 'category' },
-  { label: '食品生鲜', icon: 'cat-fresh-white', tone: 'fresh' },
-  { label: '日用百货', icon: 'cat-daily-white', tone: 'daily' },
-  { label: '数码家电', icon: 'cat-digital-white', tone: 'digital' },
-  { label: '服饰鞋包', icon: 'cat-apparel-white', tone: 'fashion' },
+const FALLBACK_CATEGORIES = [
+  { id: '', label: '全部分类', icon: 'cat-grid-white', tone: 'all' },
+  { id: '', label: '食品生鲜', icon: 'cat-fresh-white', tone: 'fresh' },
+  { id: '', label: '日用百货', icon: 'cat-daily-white', tone: 'daily' },
+  { id: '', label: '数码家电', icon: 'cat-digital-white', tone: 'digital' },
+  { id: '', label: '服饰鞋包', icon: 'cat-apparel-white', tone: 'fashion' },
+]
+const CATEGORY_TONES = [
+  { icon: 'cat-fresh-white', tone: 'fresh' },
+  { icon: 'cat-daily-white', tone: 'daily' },
+  { icon: 'cat-digital-white', tone: 'digital' },
+  { icon: 'cat-apparel-white', tone: 'fashion' },
 ]
 
+function premiumIcon(label) {
+  const name = String(label || '')
+  const key = name === '全部分类' ? 'all' : /本地生活/.test(name) ? 'local' : /食品|生鲜|果蔬/.test(name) ? 'food' : /电脑|办公/.test(name) ? 'computer' : /手机|数码/.test(name) ? 'phone' : ''
+  return key ? assetUrl(`static/mall/premium-v2/category-${key}.png`) : ''
+}
+
+const categories = ref(FALLBACK_CATEGORIES.map((item) => ({ ...item })))
 const keyword = ref('')
 const selectedCategory = ref('全部分类')
+const selectedCategoryId = ref('')
 const catalogLoading = ref(false)
+const cartBusy = ref(false)
 const catalogError = ref('')
 const catalogNote = ref('')
 const catalogSource = ref('')
@@ -173,10 +194,7 @@ const products = ref([])
 const usingUiFixture = computed(() => catalogSource.value === 'ui_fixture'
   || products.value.some((item) => item.preview))
 
-const visibleProducts = computed(() => {
-  if (selectedCategory.value === '全部分类') return products.value
-  return products.value.filter((item) => item.category_name === selectedCategory.value)
-})
+const visibleProducts = computed(() => products.value)
 
 function normalizeProduct(item) {
   if (!item || typeof item.name !== 'string') return null
@@ -191,9 +209,53 @@ function formatPrice(product) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(url.replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
+}
+
+function categoryRows(payload) {
+  if (Array.isArray(payload?.items)) return payload.items
+  if (Array.isArray(payload)) return payload
+  return []
+}
+
+function findCategoryIdByName(nodes, name) {
+  for (const node of nodes || []) {
+    if (node?.name === name && node?.id != null) return String(node.id)
+    const nested = findCategoryIdByName(node?.children, name)
+    if (nested) return nested
+  }
+  return ''
+}
+
+async function loadCategories() {
+  try {
+    const result = await consumerApi.categories.list()
+    const rows = categoryRows(result)
+    if (!rows.length) return
+    if (hasRealConsumerApi()) {
+      categories.value = [
+        { id: '', label: '全部分类', icon: 'cat-grid-white', tone: 'all' },
+        ...rows.map((row, index) => {
+          const tone = CATEGORY_TONES[index % CATEGORY_TONES.length]
+          return {
+            id: row?.id == null ? '' : String(row.id),
+            label: String(row?.name || '').trim(),
+            icon: tone.icon,
+            tone: tone.tone,
+          }
+        }).filter((row) => row.id && row.label),
+      ]
+    } else {
+      categories.value = FALLBACK_CATEGORIES.map((item) => ({
+        ...item,
+        id: item.label === '全部分类' ? '' : findCategoryIdByName(rows, item.label),
+      }))
+    }
+    const current = categories.value.find((item) => item.label === selectedCategory.value)
+    selectedCategoryId.value = current?.id || ''
+  } catch {
+    /* 分类树失败时仍展示商品，点分类再按名称回退 */
+  }
 }
 
 async function loadProducts() {
@@ -203,10 +265,9 @@ async function loadProducts() {
   catalogNote.value = ''
   catalogSource.value = ''
   try {
-    // 商品列表响应没有 has_more，保持单页 page_size，不伪造触底分页。
-    const params = { page: 1, page_size: 12 }
-    // Real catalog accepts category_id, not UI labels. Keep client-side name filter.
-    if (!hasRealConsumerApi() && selectedCategory.value && selectedCategory.value !== '全部分类') {
+    const params = { page: 1, page_size: hasRealConsumerApi() ? 100 : 12 }
+    if (selectedCategoryId.value) params.category_id = selectedCategoryId.value
+    else if (!hasRealConsumerApi() && selectedCategory.value && selectedCategory.value !== '全部分类') {
       params.category = selectedCategory.value
     }
     const result = await consumerApi.products.list(params)
@@ -227,11 +288,14 @@ async function loadProducts() {
   }
 }
 
-function selectCategory(cat) {
+async function selectCategory(cat) {
   selectedCategory.value = cat.label
-  if (cat.route === 'category') {
-    go('category')
-    return
+  selectedCategoryId.value = cat.id || ''
+  if (!selectedCategoryId.value && cat.label !== '全部分类') {
+    try {
+      const result = await consumerApi.categories.list()
+      selectedCategoryId.value = findCategoryIdByName(categoryRows(result), cat.label)
+    } catch { /* keep empty id; list stays unfiltered only if still missing */ }
   }
   loadProducts()
 }
@@ -268,21 +332,18 @@ function openProduct(product) {
   go('detail', id)
 }
 
-function addCart(product) {
-  if (product?.preview) {
-    toast('预览样例，非正式商品')
-    return
+async function addCart(product) {
+  if (cartBusy.value) return
+  cartBusy.value = true
+  try {
+    await runCatalogAddToCart(product, {
+      toast,
+      goLogin: () => uni.navigateTo({ url: '/pages/account/index' }),
+      goDetail: (id) => go('detail', id),
+    })
+  } finally {
+    cartBusy.value = false
   }
-  if (!getConsumerToken()) {
-    uni.navigateTo({ url: '/pages/account/index' })
-    return
-  }
-  const id = product?.id == null ? '' : String(product.id).trim()
-  if (!id) {
-    toast('商品信息无效')
-    return
-  }
-  toast('购物车接口尚未接入')
 }
 
 function goMessages() {
@@ -293,10 +354,13 @@ function goMessages() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
-onShow(loadProducts)
+onShow(async () => {
+  await loadCategories()
+  await loadProducts()
+})
 </script>
 
 <style scoped src="./mall-page.css"></style>

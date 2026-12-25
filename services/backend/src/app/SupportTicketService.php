@@ -218,9 +218,10 @@ final class SupportTicketService
         if ($buyer < 1 || $page < 1 || $size < 1 || $size > 100) {
             throw new DomainException('INVALID_REQUEST');
         }
-        $total = (int)self::q($db, 'SELECT COUNT(*) FROM support_tickets WHERE buyer_id=?', [$buyer])->fetchColumn();
+        $visible = ' FROM support_tickets t JOIN orders o ON o.merchant_id=t.merchant_id AND o.id=t.order_id WHERE t.buyer_id=? AND o.archived_at IS NULL';
+        $total = (int)self::q($db, 'SELECT COUNT(*)'.$visible, [$buyer])->fetchColumn();
         $offset = ($page - 1) * $size;
-        $items = self::q($db, 'SELECT CAST(id AS CHAR) AS id,public_id,CAST(merchant_id AS CHAR) AS merchant_id,category_code,subject,state,created_at,updated_at FROM support_tickets WHERE buyer_id=? ORDER BY id DESC LIMIT '.$size.' OFFSET '.$offset, [$buyer])->fetchAll(PDO::FETCH_ASSOC);
+        $items = self::q($db, 'SELECT CAST(t.id AS CHAR) AS id,t.public_id,CAST(t.merchant_id AS CHAR) AS merchant_id,t.category_code,t.subject,t.state,t.created_at,t.updated_at'.$visible.' ORDER BY t.id DESC LIMIT '.$size.' OFFSET '.$offset, [$buyer])->fetchAll(PDO::FETCH_ASSOC);
         return ['items' => $items, 'page' => $page, 'page_size' => $size, 'total' => $total];
     }
 

@@ -164,10 +164,27 @@
       </HomeButton>
     </view>
     </template>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -176,7 +193,7 @@ import AppListState from './AppListState.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { openTabPage } from '../utils/tab.js'
 
 const forceUnavailable = ref(false)
@@ -246,9 +263,7 @@ function icon(name) {
 }
 
 function resolveMedia(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || String(url).startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function isSelected(item) {
@@ -389,7 +404,7 @@ function confirmRemove(count) {
     ? `确认取消选中的 ${count} 家店铺收藏？不会删除店铺。`
     : '确认取消该店铺收藏？不会删除店铺。'
   return new Promise((resolve) => {
-    uni.showModal({
+    showConsumerConfirm({
       title: '取消收藏',
       content,
       confirmText: '取消收藏',
@@ -463,7 +478,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

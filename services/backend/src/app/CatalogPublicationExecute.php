@@ -11,10 +11,12 @@ final class CatalogPublicationExecute
 {
     public static function enabled(): bool
     {
-        return getenv('VALUE_CI_CATALOG_EXECUTE')==='1'
+        require_once __DIR__.'/LocalMerchantOps.php';
+        return LocalMerchantOps::enabled()
+            || (getenv('VALUE_CI_CATALOG_EXECUTE')==='1'
             &&getenv('RUNNER_ENVIRONMENT')==='github-hosted'
             &&getenv('VALUE_DB_NAME')==='value_ecommerce_ci'
-            &&getenv('VALUE_CI_USE_V2')==='1';
+            &&getenv('VALUE_CI_USE_V2')==='1');
     }
     private static function id(mixed $v): string
     {

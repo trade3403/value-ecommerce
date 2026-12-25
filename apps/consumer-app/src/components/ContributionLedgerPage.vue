@@ -2,7 +2,7 @@
   <AppPageLayout class="cl-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="贡献值明细"
+        title="消费值明细"
         manual-back
         :back-icon="assetUrl('static/ledger/back.svg')"
         @back="back"
@@ -172,7 +172,7 @@ async function fetchPage(nextPage) {
     })
     if (seq !== requestSeq) return
     if (!data || !Array.isArray(data.items)) {
-      throw new Error('贡献值明细响应格式无法识别。')
+      throw new Error('消费值明细响应格式无法识别。')
     }
     if (Array.isArray(data.tabs) && data.tabs.length) {
       tabs.value = data.tabs
@@ -192,17 +192,17 @@ async function fetchPage(nextPage) {
     footerNote.value = data.footer_note || ''
     previewNote.value = data.preview
       ? (data.note || '')
-      : (data.note || '账本条目为整数单位变动；无兑换或收益说明。')
+      : (data.note || '')
   } catch (err) {
     if (seq !== requestSeq) return
     entries.value = []
     hasMore.value = false
     if (err?.status === 401) {
-      error.value = '登录后可查看本人贡献值明细。'
+      error.value = '登录后可查看本人消费值明细。'
     } else if (err?.status === 404) {
-      error.value = '暂无本人贡献值账户。'
+      error.value = '暂无本人消费值账户。'
     } else {
-      error.value = err?.message || '暂时无法读取贡献值明细。'
+      error.value = err?.message || '暂时无法读取消费值明细。'
     }
   } finally {
     if (seq === requestSeq) loading.value = false

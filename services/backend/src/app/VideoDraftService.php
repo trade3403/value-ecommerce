@@ -71,6 +71,256 @@ final class VideoDraftService
             return ['id'=>$id,'state'=>'draft'];
         });
     }
+
+    /**
+     * Atomically create merchant-owned content and its first version.
+     * No publication, review approval or reward side effects.
+     */
+    public static function createMerchantDraft(
+        PDO $db,
+        int $actor,
+        int $merchant,
+        string $key,
+        string $title,
+        string $hash,
+        array $products,
+        callable $authenticate,
+        ?string $sourceVersion=null
+    ): array {
+        if ($title === ''
+            || trim($title) !== $title
+            || !preg_match('/\A.{1,160}\z/usD', $title)
+            || preg_match('/[\x00-\x1f\x7f]/', $title)) {
+            throw new DomainException('INVALID_TITLE');
+        }
+
+        if (!preg_match('/\A[a-f0-9]{64}\z/D', $hash)) {
+            throw new DomainException('INVALID_HASH');
+        }
+
+        if (!array_is_list($products)
+            || count($products) > 50) {
+            throw new DomainException('INVALID_PRODUCTS');
+        }
+
+        foreach ($products as $id) {
+            if (!is_int($id) || $id < 1) {
+                throw new DomainException('INVALID_PRODUCTS');
+            }
+        }
+
+        if (count(array_unique($products))
+            !== count($products)) {
+            throw new DomainException('INVALID_PRODUCTS');
+        }
+
+        sort($products, SORT_NUMERIC);
+
+        return self::tx(
+            $db, $actor, $merchant, $key,
+            function () use (
+                $db,$actor,$merchant,$key,
+                $title,$hash,$products,$authenticate,$sourceVersion
+            ) {
+                if ($authenticate($db) !== (string)$actor) {
+                    throw new DomainException('FORBIDDEN');
+                }
+
+
+                $versionKey='v1';
+
+                if ($sourceVersion!==null) {
+                    if (!preg_match(
+                        '/\A[1-9][0-9]{0,19}\z/D',
+                        $sourceVersion
+                    )) {
+                        throw new DomainException(
+                            'INVALID_KEY'
+                        );
+                    }
+
+                    $source=self::q(
+                        $db,
+                        "SELECT v.id,v.video_id
+                         FROM video_versions v
+                         JOIN video_content c
+                           ON c.id=v.video_id
+                          AND c.merchant_id=v.merchant_id
+                         JOIN video_review_requests r
+                           ON r.version_id=v.id
+                          AND r.merchant_id=v.merchant_id
+                         WHERE v.merchant_id=?
+                           AND v.id=?
+                           AND v.state='draft'
+                           AND c.state='draft'
+                           AND c.creator_kind='merchant'
+                           AND r.state='rejected'
+                         FOR UPDATE",
+                        [$merchant,$sourceVersion]
+                    )->fetch(PDO::FETCH_ASSOC);
+
+                    if (!$source) {
+                        throw new DomainException(
+                            'INVALID_STATE'
+                        );
+                    }
+
+                    $video=(string)$source['video_id'];
+
+                    $versionKey='retry-'.hash(
+                        'sha256',$sourceVersion.':'.$key
+                    );
+
+                    $existing=self::q(
+                        $db,
+                        "SELECT id FROM video_versions
+                         WHERE merchant_id=?
+                           AND video_id=?
+                           AND version_key=?
+                         FOR UPDATE",
+                        [$merchant,$video,$versionKey]
+                    )->fetchColumn();
+
+                    if ($existing===false) {
+                        $latest=self::q(
+                            $db,
+                            "SELECT id FROM video_versions
+                             WHERE merchant_id=?
+                               AND video_id=?
+                             ORDER BY id DESC
+                             LIMIT 1 FOR UPDATE",
+                            [$merchant,$video]
+                        )->fetchColumn();
+
+                        if ((string)$latest!==$sourceVersion) {
+                            throw new DomainException(
+                                'INVALID_STATE'
+                            );
+                        }
+                    }
+
+                } else {
+                self::q(
+                    $db,
+                    "INSERT INTO video_content
+                    (merchant_id,creator_user_id,
+                     actor_user_id,creator_kind,content_key)
+                    VALUES (?,?,?,'merchant',?)
+                    ON DUPLICATE KEY UPDATE id=id",
+                    [$merchant,$actor,$actor,$key]
+                );
+
+                $content=self::q(
+                    $db,
+                    "SELECT * FROM video_content
+                     WHERE merchant_id=? AND content_key=?
+                     FOR UPDATE",
+                    [$merchant,$key]
+                )->fetch(PDO::FETCH_ASSOC);
+
+                self::result(
+                    $content,
+                    [
+                        'creator_user_id'=>$actor,
+                        'actor_user_id'=>$actor,
+                        'creator_kind'=>'merchant'
+                    ],
+                    'draft'
+                );
+
+                $video=(string)$content['id'];
+                }
+
+
+                $version=self::q(
+                    $db,
+                    "SELECT * FROM video_versions
+                     WHERE merchant_id=? AND video_id=?
+                       AND version_key=?
+                     FOR UPDATE",
+                    [$merchant,$video,$versionKey]
+                )->fetch(PDO::FETCH_ASSOC);
+
+                if ($version) {
+                    $result=self::result(
+                        $version,
+                        [
+                            'actor_user_id'=>$actor,
+                            'title'=>$title,
+                            'content_hash'=>$hash
+                        ],
+                        'draft'
+                    );
+
+                    $links=array_map(
+                        'intval',
+                        self::q(
+                            $db,
+                            "SELECT product_id
+                             FROM video_version_products
+                             WHERE merchant_id=?
+                               AND version_id=?
+                             ORDER BY product_id
+                             FOR UPDATE",
+                            [$merchant,$result['id']]
+                        )->fetchAll(PDO::FETCH_COLUMN)
+                    );
+
+                    if ($links !== $products) {
+                        throw new DomainException(
+                            'IDEMPOTENCY_CONFLICT'
+                        );
+                    }
+
+                    return [
+                        'video_id'=>$video,
+                        'id'=>$result['id'],
+                        'state'=>'draft'
+                    ];
+                }
+
+                self::q(
+                    $db,
+                    "INSERT INTO video_versions
+                    (merchant_id,video_id,actor_user_id,
+                     version_key,title,content_hash)
+                    VALUES (?,?,?,?,?,?)",
+                    [$merchant,$video,$actor,$versionKey,$title,$hash]
+                );
+
+                $versionId=$db->lastInsertId();
+
+                foreach ($products as $product) {
+                    if (!self::q(
+                        $db,
+                        "SELECT id FROM products
+                         WHERE merchant_id=? AND id=?
+                         FOR UPDATE",
+                        [$merchant,$product]
+                    )->fetchColumn()) {
+                        throw new DomainException(
+                            'PRODUCT_NOT_FOUND'
+                        );
+                    }
+
+                    self::q(
+                        $db,
+                        "INSERT INTO video_version_products
+                         (merchant_id,version_id,product_id)
+                         VALUES (?,?,?)",
+                        [$merchant,$versionId,$product]
+                    );
+                }
+
+                return [
+                    'video_id'=>$video,
+                    'id'=>$versionId,
+                    'state'=>'draft'
+                ];
+            }
+        );
+    }
+
     public static function review(PDO $db,int $actor,int $merchant,int $version,string $key):array
     {
         return self::tx($db,$actor,$merchant,$key,function()use($db,$actor,$merchant,$version,$key){

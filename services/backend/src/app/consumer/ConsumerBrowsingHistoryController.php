@@ -153,17 +153,26 @@ final class ConsumerBrowsingHistoryController
             return self::error('INVALID_REQUEST', 422);
         }
         if (!is_array($body) || array_diff(array_keys($body), ['merchant_id', 'product_id']) !== []
-            || !isset($body['merchant_id'], $body['product_id'])) {
+            || !isset($body['product_id'])) {
             return self::error('INVALID_REQUEST', 422);
         }
-        $merchant = (string) $body['merchant_id'];
         $product = (string) $body['product_id'];
+        $merchant = isset($body['merchant_id']) ? (string) $body['merchant_id'] : '';
         $ctx = ConsumerAuthService::consumerContext($request);
         if ($ctx instanceof Response) {
             return $ctx;
         }
         $userId = (string) $ctx['session']['user_id'];
         try {
+            if ($merchant === '') {
+                $lookup = $ctx['db']->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id FROM products WHERE id=CAST(? AS UNSIGNED)');
+                $lookup->execute([$product]);
+                $rows = $lookup->fetchAll(\PDO::FETCH_COLUMN);
+                if (count($rows) !== 1) {
+                    return self::error('NOT_FOUND', 404);
+                }
+                $merchant = (string) $rows[0];
+            }
             $row = BrowsingHistoryService::record(
                 $ctx['db'],
                 (int) $userId,

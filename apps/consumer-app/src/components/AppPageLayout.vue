@@ -3,8 +3,8 @@
     class="app-page"
     :class="{
       'has-tabbar': showTabBar,
-      'has-footer': showFooter,
-      'no-footer-pad': showFooter && !bodyPadFooter,
+      'has-footer': Boolean($slots.footer) && footerVisible,
+      'no-footer-pad': Boolean($slots.footer) && footerVisible && !bodyPadFooter,
     }"
     :style="pageStyle"
   >
@@ -34,7 +34,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="showFooter" class="app-page__footer">
+    <view v-if="$slots.footer && footerVisible" class="app-page__footer">
       <slot name="footer" />
     </view>
 
@@ -45,7 +45,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, useSlots, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppGlobalHost from './AppGlobalHost.vue'
 import AppTabBar from './AppTabBar.vue'
 
@@ -75,8 +75,6 @@ const props = defineProps({
 
 const emit = defineEmits(['scroll', 'reach-bottom', 'reach-top', 'refresh', 'update:scrollTop'])
 
-const slots = useSlots()
-const showFooter = computed(() => Boolean(slots.footer) && props.footerVisible)
 const scrollTopProxy = ref(0)
 const viewportHeight = ref('')
 

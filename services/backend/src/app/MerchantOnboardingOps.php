@@ -39,7 +39,7 @@ final class MerchantOnboardingOps
             $sql .= ' AND r.review_status=?';
             $args[] = $reviewStatus;
         }
-        $sql .= ' ORDER BY r.id';
+        $sql .= ' ORDER BY r.id DESC';
         return [$sql, $args];
     }
 
@@ -148,6 +148,11 @@ final class MerchantOnboardingOps
             self::q($db, 'UPDATE merchant_onboarding_requests SET review_status=?,reviewer_user_id=?,review_reason=?,reviewed_at=UTC_TIMESTAMP() WHERE id=CAST(? AS UNSIGNED)', [$decision, $actor, $reasonStore, $requestId]);
             if ($decision === 'approved') {
                 self::q($db, "UPDATE merchants SET review_status='approved',approved_at=UTC_TIMESTAMP(),status=1,legal_name=COALESCE(?,legal_name),updated_at=UTC_TIMESTAMP() WHERE id=?", [$row['legal_name'], $merchantId]);
+                require_once __DIR__.'/LocalMerchantOps.php';
+                if (LocalMerchantOps::enabled()) {
+                    require_once __DIR__.'/LocalCatalogOps.php';
+                    LocalCatalogOps::admitApprovedMerchant($db, $merchantId);
+                }
             } else {
                 self::q($db, "UPDATE merchants SET review_status='rejected',updated_at=UTC_TIMESTAMP() WHERE id=?", [$merchantId]);
             }

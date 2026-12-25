@@ -2,7 +2,7 @@
   <AppPageLayout class="co-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="贡献值"
+        title="消费值"
         manual-back
         :back-icon="assetUrl('static/contribution/back.svg')"
         @back="back"
@@ -14,7 +14,7 @@
           <view class="co-balance-copy">
             <view class="co-balance-label-row">
               <text class="co-balance-label">{{ balanceLabel }}</text>
-              <HomeButton class="co-info-btn" aria-label="贡献值说明" @click="goRules">
+              <HomeButton class="co-info-btn" aria-label="消费值说明" @click="goRules">
                 <image
                   class="co-info-icon"
                   :src="assetUrl('static/contribution/info-white.svg')"
@@ -103,7 +103,7 @@
             <AppListState
               v-else-if="!entries.length"
               kind="empty"
-              title="暂无贡献值动态"
+              title="暂无消费值动态"
             />
             <view
               v-for="entry in entries"
@@ -143,6 +143,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -170,7 +172,7 @@ const shortcuts = computed(() => (
     : [
         { id: 'ledger', label: '明细记录', icon: 'ledger', path: '/pages/ledger/index' },
         { id: 'rules', label: '规则说明', icon: 'rules', path: '/pages/rules/index' },
-        { id: 'coupons', label: '代金券', icon: 'voucher', path: '/pages/coupons/index' },
+        { id: 'coupons', label: '消费券', icon: 'voucher', path: '/pages/coupons/index' },
         { id: 'help', label: '常见问题', icon: 'help', path: '/pages/support/index' },
       ]
 ))
@@ -182,7 +184,7 @@ const benefit = computed(() => {
 const entries = computed(() => (
   Array.isArray(overview.value?.recent_entries) ? overview.value.recent_entries : []
 ))
-const balanceLabel = computed(() => account.value?.balance_label || '我的贡献值')
+const balanceLabel = computed(() => account.value?.balance_label || '我的消费值')
 const displayBalance = computed(() => account.value?.display_balance || formatInteger(account.value?.balance))
 const balanceNote = computed(() => account.value?.balance_note || '')
 const footerNote = computed(() => account.value?.footer_note || '')
@@ -230,16 +232,16 @@ async function loadOverview() {
         consumerApi.contribution.entries({ page: 1, page_size: 5, sort: 'newest' }),
       ])
       const mapped = buildContributionOverviewFromC09(accountRaw, entriesRaw)
-      if (!mapped?.account) throw new Error('贡献值响应格式无法识别。')
+      if (!mapped?.account) throw new Error('消费值响应格式无法识别。')
       overview.value = mapped
       return
     } catch (primaryErr) {
       if (primaryErr?.status === 404) {
-        overview.value = emptyContributionOverview('暂无本人贡献值账户，不虚构余额。')
+        overview.value = emptyContributionOverview('暂无本人消费值账户，不虚构余额。')
         return
       }
       if (primaryErr?.status === 401) {
-        overview.value = emptyContributionOverview('登录后可查看本人贡献值账户。')
+        overview.value = emptyContributionOverview('登录后可查看本人消费值账户。')
         return
       }
       try {
@@ -256,13 +258,13 @@ async function loadOverview() {
         }
       } catch { /* overview 仅本地预览 */ }
       if (primaryErr?.status === 503) {
-        overview.value = emptyContributionOverview('贡献值服务暂不可用，可先浏览明细与规则入口。')
+        overview.value = emptyContributionOverview('消费值服务暂不可用，可先浏览明细与规则入口。')
         return
       }
       throw primaryErr
     }
   } catch (err) {
-    overview.value = emptyContributionOverview(err?.message || '暂时无法读取贡献值。')
+    overview.value = emptyContributionOverview(err?.message || '暂时无法读取消费值。')
     error.value = ''
   } finally {
     loading.value = false
@@ -312,7 +314,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

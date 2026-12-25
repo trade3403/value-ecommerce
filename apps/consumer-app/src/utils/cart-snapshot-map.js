@@ -17,9 +17,7 @@ export function adaptCartSnapshot(data) {
     if (!groupsMap.has(storeId)) {
       groupsMap.set(storeId, {
         store_id: storeId,
-        store_name: typeof item.store_name === 'string' && item.store_name.trim()
-          ? item.store_name.trim()
-          : `门店 ${storeId}`,
+        store_name: storeLabel(item, storeId),
         store_selected: true,
         items: [],
       })
@@ -53,13 +51,38 @@ export function adaptCartSnapshot(data) {
       item_count: flat.length,
       selected_count: selectedItems.length,
       all_selected: flat.length > 0 && selectedItems.length === flat.length,
-      display_total: '¥ —',
+      display_total: selectedGoodsTotal(selectedItems),
     },
     preview: false,
     total: data.total,
     page: data.page,
     page_size: data.page_size,
   }
+}
+
+function storeLabel(item, storeId) {
+  if (typeof item?.store_name === 'string' && item.store_name.trim()) return item.store_name.trim()
+  if (typeof item?.merchant_name === 'string' && item.merchant_name.trim()) return item.merchant_name.trim()
+  return `门店 ${storeId}`
+}
+
+function selectedGoodsTotal(items) {
+  if (!items.length) return '¥ 0.00'
+  let cents = 0
+  for (const item of items) {
+    const line = lineCents(item.unit_price, item.quantity)
+    if (line == null) return '¥ —'
+    cents += line
+  }
+  return `¥ ${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`
+}
+
+function lineCents(price, quantity) {
+  const raw = String(price ?? '').trim()
+  const matched = raw.match(/^([0-9]{1,12})\.([0-9]{2})$/)
+  const qty = Number(quantity)
+  if (!matched || !Number.isInteger(qty) || qty < 1) return null
+  return (Number(matched[1]) * 100 + Number(matched[2])) * qty
 }
 
 export function catalogDisplayPrice(product) {

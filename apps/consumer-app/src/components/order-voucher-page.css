@@ -413,3 +413,118 @@
   color: #595959;
   pointer-events: none;
 }
+
+
+/* VE_DIALOG_V4: 消费券选择统一视觉 */
+
+.ov-page {
+  background: #f6f6f6;
+}
+
+.ov-note {
+  border-radius: 12px;
+  background: #fff3ed;
+}
+
+.ov-none {
+  border-radius: 14px;
+  border: 1px solid #eee;
+}
+
+.ov-none.is-selected {
+  border-color: #e60012;
+  background: #fffafa;
+}
+
+.ov-card {
+  min-height: 112px;
+  margin-bottom: 12px;
+  border: 1px solid #eee;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(0,0,0,.025);
+}
+
+.ov-card.is-selected {
+  border-color: #e60012;
+}
+
+.ov-amount {
+  width: 100px;
+  background: linear-gradient(
+    145deg,#fff1f1,#ffe3e5
+  );
+  color: #e60012;
+}
+
+.ov-card.is-disabled .ov-amount {
+  background: #f1f1f1;
+  color: #888;
+}
+
+.ov-amount::before,
+.ov-amount::after {
+  background: #f6f6f6;
+}
+
+.ov-face-value {
+  font-size: 30px;
+}
+
+.ov-face-currency {
+  font-size: 16px;
+}
+
+.ov-face-label {
+  font-size: 12px;
+}
+
+.ov-card-title {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.ov-card-meta,
+.ov-card-expiry,
+.ov-card-reason {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ov-card.is-disabled {
+  box-shadow: none;
+}
+
+.ov-card.is-disabled .ov-card-reason {
+  color: #777;
+}
+
+.ov-footer {
+  padding: 12px 16px;
+  padding-bottom: calc(
+    12px + env(safe-area-inset-bottom,0px)
+  );
+  border-top: 1px solid #eee;
+  box-shadow: 0 -4px 16px rgba(0,0,0,.035);
+}
+
+.ov-estimate-value {
+  color: #e60012;
+  font-weight: 700;
+}
+
+.ov-page .ov-confirm {
+  height: 48px;
+  min-height: 48px;
+  border-radius: 999px;
+  background: linear-gradient(
+    110deg,#ff2637,#e60012
+  );
+  color: #fff;
+  font-size: 16px;
+}
+
+.ov-page .ov-confirm.is-disabled {
+  background: #e8e8e8;
+  color: #888;
+  pointer-events: none;
+}

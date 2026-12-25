@@ -9,10 +9,11 @@
     >
       <view class="spg-cover">
         <image
-          v-if="item.cover_url"
+          v-if="showCover(item)"
           class="spg-cover-img"
           :src="resolveMedia(item.cover_url)"
           mode="aspectFit"
+          @error="markCoverFailed(item.product_id)"
         />
         <view v-else class="spg-cover-fallback" aria-hidden="true">
           <image class="spg-cover-icon" :src="placeholderIcon" mode="aspectFit" />
@@ -27,8 +28,9 @@
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import HomeButton from './HomeButton.vue'
-import { assetUrl } from '../utils/assets.js'
+import { catalogMediaUrl } from '../utils/assets.js'
 
 defineProps({
   items: { type: Array, default: () => [] },
@@ -37,11 +39,21 @@ defineProps({
 
 defineEmits(['open'])
 
+const failedCovers = ref({})
+
 function resolveMedia(url) {
-  const value = String(url || '').trim()
-  if (!value) return ''
-  if (/^https?:\/\//i.test(value) || value.startsWith('/') || value.startsWith('data:')) return value
-  return assetUrl(value)
+  return catalogMediaUrl(url)
+}
+
+function showCover(item) {
+  const id = item?.product_id == null ? '' : String(item.product_id)
+  return Boolean(item?.cover_url) && !failedCovers.value[id]
+}
+
+function markCoverFailed(id) {
+  const key = id == null ? '' : String(id)
+  if (!key) return
+  failedCovers.value = { ...failedCovers.value, [key]: true }
 }
 </script>
 

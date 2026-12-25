@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace app\consumer;
 
+require_once __DIR__ . '/ConsumerCapability.php';
+
 use app\ConsumerOrderCheckout;
 use think\Request;
 use think\Response;
@@ -17,9 +19,130 @@ final class ConsumerTransactionController
         if(!is_string($v)||!preg_match('/^[1-9][0-9]{0,18}$/D',$v)||(string)(int)$v!==$v)throw new \InvalidArgumentException();
         return (int)$v;
     }
+
+    public static function directPreview(Request $r):Response
+    {
+        if(!ConsumerCapability::enabledUnlessOff('CONSUMER_ORDER_TRANSACTION_ENABLED'))
+            return self::error('CAPABILITY_DISABLED',503);
+
+        $ctx=ConsumerAuthService::consumerContext($r);
+        if($ctx instanceof Response)return $ctx;
+
+        $db=$ctx['db'];
+
+        try {
+            $buyer=self::id((string)$ctx['session']['user_id']);
+            $type=strtolower(trim(explode(';',(string)$r->header('content-type',''))[0]));
+            $raw=$r->getContent();
+
+            if($r->get(false)!==[]||$type!=='application/json'||strlen($raw)>8192)
+                throw new \InvalidArgumentException();
+
+            $body=json_decode($raw,true,16,JSON_THROW_ON_ERROR);
+            $fields=['product_id','sku_id','store_id','quantity','address_id'];
+
+            if(!is_array($body)||array_is_list($body)
+                ||array_diff(array_keys($body),$fields)
+                ||array_diff($fields,array_keys($body)))
+                throw new \InvalidArgumentException();
+
+            $product=self::id($body['product_id']);
+            $sku=self::id($body['sku_id']);
+            $store=self::id($body['store_id']);
+            $address=self::id($body['address_id']);
+            $qty=$body['quantity'];
+
+            if(!is_int($qty)||$qty<1||$qty>1000)
+                throw new \InvalidArgumentException();
+
+            $db->beginTransaction();
+
+            $offer=\app\ConsumerCatalogRead::offer(
+                $db,(string)$sku,(string)$store
+            );
+
+            if(!$offer||(string)$offer['product_id']!==(string)$product)
+                throw new \DomainException('SKU_UNAVAILABLE');
+
+            $merchant=self::id((string)$offer['merchant_id']);
+
+            $db->commit();
+
+            $items=[['sku_id'=>$sku,'quantity'=>$qty]];
+            $resource=[
+                'store_id'=>(string)$store,
+                'items'=>$items,
+                'address_id'=>(string)$address
+            ];
+
+            $auth=ConsumerAuthService::checkoutAuthenticator(
+                $r,(string)$buyer
+            );
+
+            $policy=static function(array $scope)
+                use($merchant,$buyer,$resource):bool {
+                if(!ConsumerCapability::enabledUnlessOff('CONSUMER_ORDER_TRANSACTION_ENABLED')
+                    ||($scope['merchant_id']??null)!==(string)$merchant
+                    ||($scope['buyer_id']??null)!==(string)$buyer
+                    ||($scope['action']??null)!=='quote')
+                    return false;
+
+                foreach($resource as $key=>$value)
+                    if(!array_key_exists($key,$scope)||$scope[$key]!==$value)
+                        return false;
+
+                return true;
+            };
+
+            $quote=ConsumerOrderCheckout::quote(
+                $db,$merchant,$buyer,$store,$items,$auth,$policy,$address
+            );
+
+            $quote['confirmation_token']=hash_hmac(
+                'sha256',
+                'consumer-checkout-confirmation-v1:'.$quote['quote_fingerprint'],
+                (string)$r->header('authorization','')
+            );
+
+            unset($quote['buyer_id'],$quote['delivery_address']);
+
+            return json(['data'=>[
+                'mode'=>'direct',
+                'merchant_id'=>(string)$merchant,
+                'store_id'=>(string)$store,
+                'address_id'=>(string)$address,
+                'product_id'=>(string)$product,
+                'items'=>[[
+                    'sku_id'=>(string)$sku,
+                    'quantity'=>$qty
+                ]],
+                'quote'=>$quote
+            ]])->header(['Cache-Control'=>'no-store']);
+
+        }catch(\InvalidArgumentException|\JsonException){
+            if($db->inTransaction())$db->rollBack();
+            return self::error('INVALID_REQUEST',422);
+
+        }catch(\DomainException $e){
+            if($db->inTransaction())$db->rollBack();
+
+            return match($e->getMessage()){
+                'FORBIDDEN','INVALID_ACCOUNT'=>self::error('UNAUTHENTICATED',401),
+                'ADDRESS_NOT_FOUND','INVALID_MERCHANT','INVALID_STORE'=>self::error('NOT_FOUND',404),
+                'INVALID_ITEM','INVALID_ADDRESS','INVALID_DRAFT'=>self::error('INVALID_REQUEST',422),
+                'SKU_UNAVAILABLE','INSUFFICIENT_STOCK','PRICE_CHANGED','QUOTE_CHANGED'=>self::error($e->getMessage(),409),
+                default=>self::error('SERVICE_UNAVAILABLE',503)
+            };
+
+        }catch(\Throwable){
+            if($db->inTransaction())$db->rollBack();
+            return self::error('SERVICE_UNAVAILABLE',503);
+        }
+    }
+
     public static function handle(Request $r,string $action):Response
     {
-        if(getenv('CONSUMER_ORDER_TRANSACTION_ENABLED')!=='1')return self::error('CAPABILITY_DISABLED',503);
+        if(!ConsumerCapability::enabledUnlessOff('CONSUMER_ORDER_TRANSACTION_ENABLED'))return self::error('CAPABILITY_DISABLED',503);
         $ctx=ConsumerAuthService::consumerContext($r);
         if($ctx instanceof Response)return $ctx;
         $db=$ctx['db'];
@@ -43,7 +166,7 @@ final class ConsumerTransactionController
             if($action==='cancel'){
                 $public=$r->route('id');
                 if(!is_string($public)||!preg_match('/^[a-f0-9]{32}$/D',$public))throw new \InvalidArgumentException();
-                $s=$db->prepare('SELECT CAST(merchant_id AS CHAR) FROM orders WHERE public_id=? AND buyer_id=?');
+                $s=$db->prepare('SELECT CAST(merchant_id AS CHAR) FROM orders WHERE public_id=? AND buyer_id=? AND archived_at IS NULL');
                 $s->execute([$public,$buyer]);$m=$s->fetchColumn();
                 if($m===false)return self::error('NOT_FOUND',404);
                 $merchant=self::id((string)$m);
@@ -67,7 +190,7 @@ final class ConsumerTransactionController
             if($action!=='quote'&&(!is_string($body['idempotency_key'])||!preg_match('/^[a-z0-9_-]{1,80}$/D',$body['idempotency_key'])))throw new \InvalidArgumentException();
             // Explicit action/resource grant; A service independently verifies buyer ownership, price and stock inside its transaction.
             $policy=static function(array $scope)use($merchant,$buyer,$action,$resource):bool{
-                if(getenv('CONSUMER_ORDER_TRANSACTION_ENABLED')!=='1'||($scope['merchant_id']??null)!==(string)$merchant||($scope['buyer_id']??null)!==(string)$buyer||($scope['action']??null)!==$action)return false;
+                if(!ConsumerCapability::enabledUnlessOff('CONSUMER_ORDER_TRANSACTION_ENABLED')||($scope['merchant_id']??null)!==(string)$merchant||($scope['buyer_id']??null)!==(string)$buyer||($scope['action']??null)!==$action)return false;
                 foreach($resource as $key=>$value)if(!array_key_exists($key,$scope)||$scope[$key]!==$value)return false;
                 return true;
             };
@@ -78,10 +201,24 @@ final class ConsumerTransactionController
             }elseif($action==='create'){
                 $data=ConsumerOrderCheckout::createConfirmed($db,$merchant,$buyer,$store,$body['idempotency_key'],$items,$body['quote_fingerprint'],$auth,$policy,$address);
                 $data['merchandise_subtotal']=$data['total_amount'];unset($data['total_amount']);
+                // V1.1：让利消费值在支付成功后入账，不在草稿创建时贷记。
+                $data['concession_credit']=['credited'=>false,'reason'=>'WAIT_PAYMENT','note'=>'支付成功后按让利入账'];
             }else{
                 $data=ConsumerOrderCheckout::transition($db,$merchant,$buyer,$public,'cancel',$body['idempotency_key'],null,$auth,$policy);
+                if(($data['status']??null)==='cancelled'||($data['event_status']??null)==='cancelled'){
+                    try{
+                        require_once dirname(__DIR__).'/LocalCheckoutPayment.php';
+                        $data['engagement_reversal']=\app\LocalCheckoutPayment::reversePaidOrderCredits(
+                            $db,$merchant,$buyer,$buyer,(string)$public,'order_cancel'
+                        );
+                    }catch(\Throwable){
+                        $data['engagement_reversal']=['reversed'=>false];
+                    }
+                }
             }
-            $data+=['shipping_amount'=>null,'discount_amount'=>null,'voucher_amount'=>null,'payable_amount'=>null,'can_pay'=>false];
+            require_once dirname(__DIR__).'/LocalCheckoutPayment.php';
+            $canPay=\app\LocalCheckoutPayment::enabled() && in_array(($data['status']??'draft'),['draft','reserved'],true);
+            $data+=['shipping_amount'=>null,'discount_amount'=>null,'voucher_amount'=>null,'payable_amount'=>null,'can_pay'=>$canPay];
             return json(['data'=>$data])->header(['Cache-Control'=>'no-store']);
         }catch(\InvalidArgumentException|\JsonException){return self::error('INVALID_REQUEST',422);}
         catch(\DomainException $e){

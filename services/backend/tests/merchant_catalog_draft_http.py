@@ -57,6 +57,12 @@ edit=dict(p,draft_id=d,expected_version='1',idempotency_key='merchant-ci-edit-00
 assert req(root+'/save',200,a,edit)['revision']=='2'
 req(root+'/save',409,a,dict(edit,idempotency_key='merchant-ci-stale-001'))
 assert req(detail,200,a)['payload']['name']=='Merchant proposal revised'
+ship_edit=dict(edit,expected_version='2',idempotency_key='merchant-ci-shipping-001',shipping_mode='pickup',free_shipping=0)
+assert req(root+'/save',200,a,ship_edit)['revision']=='3'
+assert req(detail,200,a)['payload']['shipping_mode']=='pickup' and req(detail,200,a)['payload']['free_shipping']==0
+omit_ship=dict(edit,expected_version='3',idempotency_key='merchant-ci-shipping-omit-001')
+assert req(root+'/save',409,a,omit_ship)['code']=='SHIPPING_REQUIRED'
+assert req(detail,200,a)['payload']['shipping_mode']=='pickup'
 assert req('admin/products/v2/drafts?page_size=100',200,admin)==before
 req('admin/products/v2/publication/preflight?merchant_public_id=ci-shop-a&draft_id='+d+'&revision=2',403,a)
 req('admin/products/v2/publication/execute',403,a,{})

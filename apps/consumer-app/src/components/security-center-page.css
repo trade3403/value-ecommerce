@@ -121,3 +121,15 @@
   color: var(--sec-muted);
   line-height: calc(var(--or) * 36);
 }
+
+/* Independent account security navigation groups */
+.sec-nav-group + .sec-nav-group {
+  margin-top: calc(var(--or) * 24);
+}
+.sec-record-section {
+  margin-top: 0;
+}
+.sec-record-section .sec-section-hint {
+  margin-top: 0;
+  margin-bottom: calc(var(--or) * 20);
+}

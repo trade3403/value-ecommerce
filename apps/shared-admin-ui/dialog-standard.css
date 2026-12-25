@@ -1,0 +1,42 @@
+/* 价值电商统一后台弹窗规范 */
+
+.ant-modal-content {
+  border-radius: 8px;
+}
+
+.ant-modal-confirm .ant-modal-confirm-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ant-modal-confirm .ant-modal-confirm-content {
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.ant-modal-confirm .ant-modal-confirm-btns {
+  margin-top: 24px;
+}
+
+.ant-modal-confirm .ant-btn {
+  min-width: 76px;
+}
+
+/* 轻提示不紧贴浏览器顶部 */
+.ant-message {
+  top: 18vh !important;
+}
+
+/* 长表单使用此类，标题和底部操作保持可见 */
+.ve-scroll-dialog .ant-modal-body {
+  max-height: calc(100dvh - 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-height: 600px) {
+  .ve-scroll-dialog .ant-modal-body {
+    max-height: calc(100dvh - 160px);
+  }
+}

@@ -1,10 +1,13 @@
 import React,{useState,useCallback,useEffect,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Alert,Avatar,Breadcrumb,Button,Card,ConfigProvider,Form,Input,Layout,Menu,Space,Table,Tag,Row,Col,Statistic,Drawer,Descriptions} from 'antd';
+import {Alert,Avatar,Breadcrumb,Button,Card,ConfigProvider,Form,Input,Layout,Menu,Space,Table,Tag,Row,Col,Statistic,Modal,Descriptions} from 'antd';
 import {ApartmentOutlined,DashboardOutlined,MenuFoldOutlined,MenuUnfoldOutlined,TeamOutlined,UserOutlined} from '@ant-design/icons';
 import {api,portal} from './api.mjs';
 import {allowedMenus} from './menu.mjs';
+import {SessionRestoreScreen,usePersistedSession} from './session-restore.jsx';
 import './style.css';
+import '../../shared-admin-ui/admin-ui-v1.css';
+import '../../shared-admin-ui/admin-layout-v2.css';
 const {Sider,Header,Content}=Layout;
 const messageFor=e=>e.status===401?'登录凭据错误或会话已失效':e.status===403?'没有访问权限':e.status===422?'请核对输入信息':'服务暂不可用，请稍后重试';
 function Login({onLogin}){
@@ -48,12 +51,12 @@ function RecordDetail({entry,id,token,onExpired,onClose}){
  },[entry.key,id,token,onExpired]);
  const columns=fields[entry.key].map(([title,dataIndex])=>({title,dataIndex,render:v=>String(v??'—')}));
  const dialogTitle=entry.key==='regions'?'区域详情':'团队详情';
- return <Drawer title={dialogTitle} aria-label={dialogTitle} rootClassName="provider-detail-drawer" open={open} onClose={close} afterOpenChange={afterOpenChange} width="min(640px, 100vw)" loading={busy} extra={<Button aria-label="关闭详情" onClick={close}>关闭</Button>}>
+ return <Modal title={dialogTitle} rootClassName="provider-detail-modal" open={open} onCancel={close} afterOpenChange={afterOpenChange} centered width={960} loading={busy} maskClosable={false} footer={<Button type="primary" aria-label="关闭详情" onClick={close}>关闭详情</Button>}>
  <div data-testid="detail-body" data-opened={opened}>
  <Alert className="provider-notice" type="info" showIcon message="仅显示本人授权记录和授权范围内的直接下级，不包含其他区域、团队或成员个人资料。"/>
  {error&&<Alert role="alert" type="error" message={error}/>}
  {data&&<><Descriptions title="基本信息" column={1} items={fields[entry.key].map(([label,key])=>({key,label,children:String(data.record[key]??'—')}))}/><h3>授权范围内的直接下级</h3><Table rowKey="id" columns={columns} dataSource={data.children} pagination={false} locale={{emptyText:'暂无授权直接下级'}} scroll={{x:'max-content'}}/>{data.truncated&&<Alert type="warning" showIcon message="仅显示前100条授权直接下级记录。"/>}</>}
- </div></Drawer>;
+ </div></Modal>;
 }
 function ScopedList({entry,token,onExpired}){
  const [detail,setDetail]=useState(null);
@@ -72,11 +75,33 @@ function ScopedList({entry,token,onExpired}){
 }
 const icons={overview:DashboardOutlined,regions:ApartmentOutlined,teams:TeamOutlined};
 function App(){
- const [session,setSession]=useState(null),[active,setActive]=useState('overview'),[collapsed,setCollapsed]=useState(false),[logoutBusy,setLogoutBusy]=useState(false),[logoutError,setLogoutError]=useState('');
- const clear=useCallback(()=>{setSession(null);setActive('overview');setLogoutError('');},[]);
- async function logout(){setLogoutBusy(true);try{await api('auth/logout',{token:session.token,body:{}});clear();}catch(e){if(e.status===401)clear();else setLogoutError('退出未确认，请重试');}finally{setLogoutBusy(false);}}
- if(!session)return <Login onLogin={setSession}/>;
+ const {session,enter,forget,restoring,restoreError,retryRestore}=usePersistedSession();
+ const [active,setActive]=useState('overview'),[collapsed,setCollapsed]=useState(false),[logoutBusy,setLogoutBusy]=useState(false),[logoutError,setLogoutError]=useState('');
+ const [logoutConfirm,setLogoutConfirm]=useState(false);
+ const logoutLock=useRef(false);
+ const clear=useCallback(()=>{forget();setActive('overview');setLogoutError('');},[forget]);
+ async function logout(){
+ if(logoutLock.current)return;
+ logoutLock.current=true;
+ setLogoutConfirm(false);
+ setLogoutBusy(true);try{await api('auth/logout',{token:session.token,body:{}});clear();}catch(e){if(e.status===401)clear();else setLogoutError('退出未确认，请重试');}finally{logoutLock.current=false;setLogoutBusy(false);}}
+ if(restoring||restoreError)return <SessionRestoreScreen error={restoreError} onRetry={retryRestore}/>;
+ if(!session)return <Login onLogin={enter}/>;
  const entries=allowedMenus(session.me.permissions);const entry=entries.find(m=>m.key===active)||entries[0];
- return <Layout className="shell provider-shell"><Sider className="sidebar" width={246} collapsedWidth={72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed}><div className="brand"><div className="logo"><TeamOutlined/></div>{!collapsed&&<div><b>价值电商平台</b><small>服务商工作台</small></div>}</div><Menu theme="dark" mode="inline" selectedKeys={[entry.key]} onClick={({key})=>setActive(key)} items={entries.map(m=>({key:m.key,label:<span data-testid={'nav-'+m.key}>{m.label}</span>,icon:React.createElement(icons[m.key])}))}/></Sider><Layout><Header className="topbar"><Space><Button type="text" aria-label="切换菜单" aria-expanded={!collapsed} icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(v=>!v)}/><Breadcrumb items={[{title:'服务商工作台'},{title:entry.label}]}/></Space><Space><Avatar icon={<UserOutlined/>}/><span>{session.me.user}</span><Button aria-label="退出登录" onClick={logout} loading={logoutBusy}>退出登录</Button>{logoutError&&<span role="alert">{logoutError}</span>}</Space></Header><Content className="content provider-content">{entry.key==='overview'?<Overview token={session.token} onExpired={clear}/>:<ScopedList key={entry.key} entry={entry} token={session.token} onExpired={clear}/>}</Content></Layout></Layout>;
+ return <Layout className="shell provider-shell"><Sider className="sidebar" width={246} collapsedWidth={72} collapsed={collapsed} breakpoint="lg" onBreakpoint={setCollapsed}><div className="brand"><div className="logo"><TeamOutlined/></div>{!collapsed&&<div><b>价值电商平台</b><small>服务商工作台</small></div>}</div><Menu theme="dark" mode="inline" selectedKeys={[entry.key]} onClick={({key})=>setActive(key)} items={entries.map(m=>({key:m.key,label:<span data-testid={'nav-'+m.key}>{m.label}</span>,icon:React.createElement(icons[m.key])}))}/></Sider><Layout><Header className="topbar"><Space><Button type="text" aria-label="切换菜单" aria-expanded={!collapsed} icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(v=>!v)}/><Breadcrumb items={[{title:'服务商工作台'},{title:entry.label}]}/></Space><Space><Avatar icon={<UserOutlined/>}/><span>{session.me.user}</span><Button aria-label="退出登录" onClick={()=>setLogoutConfirm(true)} loading={logoutBusy}>退出登录</Button>{logoutError&&<span role="alert">{logoutError}</span>}</Space></Header><Modal
+      title="退出登录"
+      rootClassName="provider-confirm-modal"
+      open={logoutConfirm}
+      centered
+      width={420}
+      maskClosable={false}
+      okText="确认退出"
+      cancelText="取消"
+      onCancel={()=>setLogoutConfirm(false)}
+      onOk={logout}
+    >
+      <p>确定退出当前服务商工作台吗？</p>
+    </Modal>
+    <Content className="content provider-content">{entry.key==='overview'?<Overview token={session.token} onExpired={clear}/>:<ScopedList key={entry.key} entry={entry} token={session.token} onExpired={clear}/>}</Content></Layout></Layout>;
 }
 createRoot(document.getElementById('root')).render(<ConfigProvider theme={{token:{colorPrimary:'#1677ff',borderRadius:8,fontFamily:'Inter, Microsoft YaHei, system-ui, sans-serif'}}}><App/></ConfigProvider>);

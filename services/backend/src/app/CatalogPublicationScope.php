@@ -68,19 +68,25 @@ final class CatalogPublicationScope
         }
         // Bind both current and requested references. A category/brand edit
         // or hierarchy change invalidates an earlier preflight.
-        $categories=array_unique([(string)$p['category_id'],$normalized['category_id']]);
+        $categories=[];
+        foreach ([$p['category_id']??null,$normalized['category_id']??null] as $id) {
+            if ($id!==null && $id!=='') $categories[(string)$id]=true;
+        }
+        $categories=array_keys($categories);
         sort($categories,SORT_STRING);
+        $state['merchant_categories']=[];
         foreach ($categories as $id) {
             $row=self::q($db,'SELECT * FROM product_categories WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$id])->fetch();
             if (!$row) self::fail('NOT_FOUND');
             $state['merchant_categories'][]=$row;
         }
         $link=$state['product_catalog_links'][0]??[];
-        $brands=array_values(array_unique(array_filter([$link['brand_id']??null,$normalized['brand_id']],static fn($v)=>$v!==null)));
+        $brands=array_values(array_unique(array_filter([$link['platform_brand_id']??null,$normalized['brand_id']],static fn($v)=>$v!==null)));
         sort($brands,SORT_STRING);
         foreach ($brands as $id) {
-            $row=self::q($db,'SELECT * FROM catalog_brands WHERE merchant_id=? AND id=? FOR UPDATE',[$merchant,$id])->fetch();
+            $row=self::q($db,'SELECT * FROM platform_catalog_brands WHERE id=? FOR UPDATE',[$id])->fetch();
             if (!$row) self::fail('NOT_FOUND');
+            if((string)$id===(string)$normalized['brand_id']&&$row['status']!=='active') self::fail('NOT_FOUND');
             $state['brands'][]=$row;
         }
         $platform=array_values(array_unique(array_filter([$link['platform_category_id']??null,$normalized['platform_category_id']],static fn($v)=>$v!==null)));

@@ -29,6 +29,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../../utils/consumer-toast.js";
+
 /**
  * B17 复用路由：功能未开放 / 网络 / 会话 / 权限 / 维护
  * kind 由真实场景或 query 指定；未知异常不得默认成 unavailable。
@@ -88,7 +90,7 @@ async function onRetry() {
     // 仅重新查询状态页上下文；不自动重放支付/下单
     await new Promise((resolve) => setTimeout(resolve, 400))
     if (kind.value === 'maintenance' || kind.value === 'network') {
-      uni.showToast({ title: '已重新查询，请返回业务页继续', icon: 'none' })
+      showConsumerToast({ title: '已重新查询，请返回业务页继续', icon: 'none' })
     }
   } finally {
     busy.value = false

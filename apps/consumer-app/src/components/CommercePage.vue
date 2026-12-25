@@ -28,7 +28,7 @@
         <view v-if="catalogLoading" class="catalog-state">正在读取商品详情…</view>
         <view v-else-if="catalogError || !product" class="catalog-state"><text>{{catalogError||'商品详情暂不可用。'}}</text><HomeButton class="primary-button" @click="loadProduct">重试</HomeButton></view>
         <template v-else><view class="gallery"><image v-if="product.cover_url" :src="product.cover_url" mode="aspectFill"/><view v-else class="detail-placeholder"><HomeIcon name="bag"/></view></view>
-          <view class="panel price-panel"><text v-if="product.display_price" class="price">{{product.display_price}}</text><text class="product-name">{{product.name}}</text><text class="muted">{{product.summary||product.category_name||'商品说明待接口提供'}}</text></view>
+          <view class="panel price-panel"><text v-if="product.display_price" class="price">{{product.display_price}}</text><text class="product-name">{{product.name}}</text><text v-if="product.summary" class="muted">{{product.summary}}</text></view>
           <view class="panel"><text class="heading">商品信息</text><text class="muted">仅展示商品目录服务返回的信息。</text></view>
         </template>
       </template>

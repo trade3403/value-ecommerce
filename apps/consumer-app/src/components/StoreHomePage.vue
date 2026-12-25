@@ -45,7 +45,7 @@
             :aria-selected="false"
             @click="openCategories"
           >
-            店铺分类
+            商品分类
           </HomeButton>
           <HomeButton
             class="sh-tab"
@@ -95,14 +95,14 @@
               <text class="sh-summary">{{ store.summary || '' }}</text>
             </view>
             <HomeButton
-              v-if="store.favorite_supported"
+              v-if="store.favorite_supported || store.store_id"
               class="sh-fav"
               :class="{ 'is-on': store.favorited }"
               :aria-label="store.favorited ? '取消收藏店铺' : '收藏店铺'"
               :disabled="favoriteBusy"
               @click="toggleFavorite"
             >
-              <image class="sh-fav-icon" :src="icon('heart')" mode="aspectFit" />
+              <image class="sh-fav-icon" :src="icon(store.favorited ? 'heart-fill' : 'heart')" mode="aspectFit" />
               <text class="sh-fav-text">{{ store.favorited ? '已收藏' : '收藏' }}</text>
             </HomeButton>
           </view>
@@ -152,7 +152,7 @@
               :aria-selected="false"
               @click="openCategories"
             >
-              店铺分类
+              商品分类
             </HomeButton>
             <HomeButton
               class="sh-tab"
@@ -235,6 +235,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -244,7 +246,9 @@ import HomeButton from './HomeButton.vue'
 import StoreProductGrid from './StoreProductGrid.vue'
 import { usePagedList } from '../composables/usePagedList.js'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { getConsumerToken } from '../api/client.js'
+import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 
 const storeId = ref('')
 const store = ref(null)
@@ -332,10 +336,7 @@ function icon(name) {
 }
 
 function resolveMedia(url) {
-  const value = String(url || '').trim()
-  if (!value) return ''
-  if (/^https?:\/\//i.test(value) || value.startsWith('/') || value.startsWith('data:')) return value
-  return assetUrl(value)
+  return catalogMediaUrl(url)
 }
 
 function noop() {}
@@ -391,6 +392,13 @@ function onScroll(event) {
 }
 
 function fetcher({ page, pageSize }) {
+  if (hasRealConsumerApi()) {
+    return consumerApi.stores.home(storeId.value, {
+      page,
+      page_size: pageSize,
+      keyword: keyword.value || undefined,
+    })
+  }
   return consumerApi.stores.home(storeId.value, {
     page,
     page_size: pageSize,
@@ -517,7 +525,11 @@ function cycleSort() {
 }
 
 async function toggleFavorite() {
-  if (!store.value?.favorite_supported || favoriteBusy.value) return
+  if ((!store.value?.favorite_supported && !store.value?.store_id) || favoriteBusy.value) return
+  if (!getConsumerToken()) {
+    toast('请先登录后再收藏店铺')
+    return
+  }
   const prev = Boolean(store.value.favorited)
   const next = !prev
   // 乐观更新；失败立即恢复
@@ -559,7 +571,34 @@ async function toggleFavorite() {
   }
 }
 
-function contactStore() {
+async function contactStore() {
+  if (hasRealConsumerApi()) {
+    if (!getConsumerToken()) {
+      toast('请先登录后再联系店铺')
+      return
+    }
+    const sid = store.value?.store_id || storeId.value
+    if (!sid) {
+      toast('缺少店铺参数')
+      return
+    }
+    try {
+      const data = await consumerApi.chatSessions.open({ store_id: String(sid) })
+      if (!data?.public_id) {
+        toast('未能打开店铺会话')
+        return
+      }
+      uni.navigateTo({
+        url: `/pages/message-chat/index?id=${encodeURIComponent(data.public_id)}`,
+        fail: () => toast('私信聊天页尚未接通'),
+      })
+    } catch (err) {
+      if (err?.status === 401) toast(err?.message || '登录状态已失效')
+      else if (err?.status === 503) toast(err?.message || '聊天发送暂未开放')
+      else toast(err?.message || '联系店铺失败')
+    }
+    return
+  }
   const contact = store.value?.contact
   if (!contact?.available || !contact?.path) {
     toast(contact?.message || '联系店铺暂不可用')
@@ -586,12 +625,12 @@ function openStoreDetail() {
 function openCategories() {
   const tab = store.value?.categories_tab
   if (!tab?.available || !tab?.path) {
-    toast(tab?.message || '店铺分类尚未接入（B12）')
+    toast(tab?.message || '商品分类尚未接入')
     return
   }
   uni.navigateTo({
     url: tab.path,
-    fail: () => toast(tab.message || '店铺分类尚未接通'),
+    fail: () => toast(tab.message || '商品分类尚未接通'),
   })
 }
 
@@ -626,7 +665,7 @@ function goAccount() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {
@@ -667,12 +706,10 @@ onLoad((query) => {
 onShow(() => {
   // 从商品详情返回：保留筛选/分页/滚动；仅刷新收藏状态投影
   if (store.value?.store_id) {
-    consumerApi.stores.home(storeId.value, {
-      page: 1,
-      page_size: 1,
-      keyword: keyword.value || undefined,
-      sort: sortKey.value,
-    }).then((data) => {
+    consumerApi.stores.home(storeId.value, hasRealConsumerApi()
+      ? { page: 1, page_size: 1, keyword: keyword.value || undefined }
+      : { page: 1, page_size: 1, keyword: keyword.value || undefined, sort: sortKey.value },
+    ).then((data) => {
       if (data?.store) {
         store.value = {
           ...store.value,

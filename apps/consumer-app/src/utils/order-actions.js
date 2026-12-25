@@ -23,6 +23,13 @@ export async function executeOrderAction(orderId, actionId) {
     }
   }
 
+  if (action === 'write_review' && hasRealConsumerApi()) {
+    return {
+      navigate: `/pages/order/index?id=${encodeURIComponent(id)}`,
+      message: '请选择要评价的商品',
+    }
+  }
+
   if ((action === 'apply_invoice' || action === 'invoice') && hasRealConsumerApi()) {
     const data = await consumerApi.orders.submitInvoiceRequest(id, {
       idempotency_key: `ui-invoice-${Date.now()}`,

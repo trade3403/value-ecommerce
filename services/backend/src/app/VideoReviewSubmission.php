@@ -80,6 +80,12 @@ final class VideoReviewSubmission
                    AND v.id=?
                    AND BINARY v.state='draft'
                    AND BINARY c.state='draft'
+               AND NOT EXISTS (
+                   SELECT 1 FROM video_versions newer
+                   WHERE newer.merchant_id=v.merchant_id
+                     AND newer.video_id=v.video_id
+                     AND newer.id>v.id
+               )
                  FOR UPDATE",
                 [$merchant, $version]
             )->fetch(PDO::FETCH_ASSOC);

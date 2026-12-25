@@ -1,10 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Button,Card,Space} from 'antd';
-import {api,ApiError} from './api.mjs';
+import {ApiError} from './api.mjs';
+import {ImageLibraryPicker} from './image-library-picker.jsx';
 import {emptyMedia,uploadedKey,moveImage} from './product-media.mjs';
 const root='merchant/products/v2/images';
 const query=key=>'?'+new URLSearchParams({object_key:key});
-const errorText=e=>e.status===403?'没有图片资源权限':e.status===404?'图片资源不存在或不属于当前商家':e.status===409?'图片资源容量已达上限':e.status===422?'图片格式、大小或尺寸不符合要求':e.status===503?'图片服务或文件暂不可用':'图片请求未确认，请重试或刷新资源列表';
+const errorText=e=>e.status===403?'没有图片权限':e.status===404?'图片不存在或不属于当前商家':e.status===409?'图片数量已达上限':e.status===422?'请上传 2MB 以内的 JPG 或 PNG 图片':e.status===503?'图片服务暂不可用':'上传失败，请重试';
 async function binary(path,{token,signal,file}){
  const headers={Authorization:'Bearer '+token,Accept:file?'application/json':'image/png, image/jpeg'};
  if(file)headers['Content-Type']=file.type;
@@ -17,7 +18,7 @@ async function binary(path,{token,signal,file}){
  if(!blob.size||blob.size>2097152)throw Error('INVALID_IMAGE_RESPONSE');
  return blob;
 }
-function Preview({merchant,product,token,objectKey,onExpired}){
+function Preview({merchant,product,token,objectKey,onExpired,cover}){
  const [url,setUrl]=useState(''),[error,setError]=useState('');
  useEffect(()=>{
   const c=new AbortController();let local='';setUrl('');setError('');
@@ -27,71 +28,161 @@ function Preview({merchant,product,token,objectKey,onExpired}){
   }).catch(e=>{if(c.signal.aborted)return;if(e.status===401)onExpired();else setError(errorText(e));});
   return()=>{c.abort();if(local)URL.revokeObjectURL(local);};
  },[merchant,product,token,objectKey,onExpired]);
- return <div className="catalog-image-preview" aria-live="polite">{!objectKey?<span>请选择图片查看预览</span>:!uploadedKey(objectKey)&&!(product&&/^demo-products\/[a-z0-9-]{1,80}\.jpg$/.test(objectKey))?<span>图片关联不可预览</span>:error?<span role="alert">{error}</span>:url?<img data-testid="catalog-image-preview" src={url} alt="已授权商品图片预览" onError={()=>setError('图片解码失败')}/>:<span>正在读取图片</span>}</div>;
+ return <div className="catalog-image-preview" aria-live="polite">{!objectKey?<span>未上传</span>:!uploadedKey(objectKey)&&!(product&&/^demo-products\/[a-z0-9-]{1,80}\.jpg$/.test(objectKey))?<span>图片无法预览</span>:error?<span role="alert">{error}</span>:url?<img data-testid={cover?'catalog-image-preview':undefined} data-object-key={objectKey} src={url} alt="商品图片预览" onError={()=>setError('图片解码失败')}/>:<span>正在读取图片</span>}</div>;
 }
-function ImageSelect({label,value,items,onChange,disabled}){
- return <label className="editor-field">{label}<select aria-label={label} value={value||''} onChange={e=>onChange(e.target.value)} disabled={disabled}>
- <option value="">未关联</option>{value&&!items.some(i=>i.object_key===value)&&<option value={value}>{value}（已保存关联）</option>}
- {items.map((i,n)=><option key={i.object_key} value={i.object_key}>图片 {n+1} · {i.width_px}×{i.height_px} · {i.object_key.slice(-12)}</option>)}</select></label>;
+function PickButton({label,disabled,multiple,onFiles}){
+ const input=useRef(null);
+ return <>
+  <input ref={input} className="catalog-image-file" type="file" accept="image/jpeg,image/png" multiple={!!multiple} aria-label={label} tabIndex={-1} disabled={disabled} onChange={e=>{const files=[...(e.target.files||[])];e.target.value='';if(files.length)onFiles(files);}}/>
+  <Button htmlType="button" disabled={disabled} onClick={()=>input.current?.click()}>{label}</Button>
+ </>;
 }
-export function ProductMedia({form,change,token,onExpired,disabled,canEnable,onUploadBusy}){
+export function ProductMedia({form,change,token,onExpired,disabled,canEnable,onUploadBusy,parts='all'}){
  const merchant=form.merchant_public_id,m=form.mediaForm;
- const [items,setItems]=useState([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[file,setFile]=useState(null),[uploading,setUploading]=useState(false),[preview,setPreview]=useState(''),[retry,setRetry]=useState(0);
- const input=useRef(null),uploadCtrl=useRef(null),active=useRef(true);
+ const [library,setLibrary]=useState(null);
+ const [error,setError]=useState(''),[notice,setNotice]=useState(''),[uploading,setUploading]=useState(false);
+ const uploadCtrl=useRef(null),active=useRef(true),formRef=useRef(form);
+ formRef.current=form;
  useEffect(()=>{active.current=true;return()=>{active.current=false;uploadCtrl.current?.abort();};},[]);
- useEffect(()=>{
-  const ctrl=new AbortController();setReady(false);setItems([]);
-  if(merchant)api(root,{token,signal:ctrl.signal}).then(d=>{
-   if(ctrl.signal.aborted)return;
-   if(!Array.isArray(d.items)||d.truncated||d.items.some(i=>!uploadedKey(i.object_key)))throw Error('INVALID_IMAGE_LIST');
-   setItems(d.items);setReady(true);
-  }).catch(e=>{if(ctrl.signal.aborted)return;if(e.status===401)onExpired();else setError(errorText(e));});
-  return()=>ctrl.abort();
- },[merchant,token,onExpired,retry]);
- const patch=(k,v)=>change({...form,mediaForm:{...m,[k]:v}});
- const locked=disabled||uploading||!ready;
- async function upload(){
-  if(locked||!merchant||!file||uploadCtrl.current)return;
-  if(!['image/png','image/jpeg'].includes(file.type)||file.size<1||file.size>2097152){setError('请选择2 MiB以内的JPEG或PNG文件');return;}
-  const c=new AbortController();uploadCtrl.current=c;onUploadBusy(true);setUploading(true);setNotice('');setError('');
+ useEffect(()=>{if(parts==='sku'||m||!canEnable||!merchant)return;change({...formRef.current,mediaForm:emptyMedia()});},[!!m,canEnable,merchant,parts]);
+ const locked=disabled||uploading||!merchant;
+ async function uploadFiles(files){
+  if(locked||uploadCtrl.current)return [];
+  const keys=[];
+  const c=new AbortController();uploadCtrl.current=c;onUploadBusy?.(true);setUploading(true);setNotice('');setError('');
   try{
-   const result=await binary(root+'/upload',{token,file,signal:c.signal});
-   if(!active.current||c.signal.aborted)return;
-   setNotice(result.replayed?'相同图片已存在，已复用资源':'图片已上传至商家资源库，请选择关联位置');
-   setFile(null);if(input.current)input.current.value='';
-   setPreview(result.object_key);setRetry(n=>n+1);
-  }catch(e){if(!active.current||c.signal.aborted)return;if(e.status===401)onExpired();else setError(errorText(e));}
-  finally{uploadCtrl.current=null;if(active.current){onUploadBusy(false);setUploading(false);}}
+   for(const file of files){
+    if(!['image/png','image/jpeg'].includes(file.type)||file.size<1||file.size>2097152){setError('请上传 2MB 以内的 JPG 或 PNG 图片');break;}
+    const result=await binary(root+'/upload',{token,file,signal:c.signal});
+    if(!active.current||c.signal.aborted)return keys;
+    keys.push(result.object_key);
+   }
+   if(keys.length)setNotice(keys.length===1?'图片已上传':'已上传 '+keys.length+' 张图片');
+  }catch(e){if(!active.current||c.signal.aborted)return keys;if(e.status===401)onExpired();else setError(errorText(e));}
+  finally{uploadCtrl.current=null;if(active.current){onUploadBusy?.(false);setUploading(false);}}
+  return keys;
  }
+ function current(){return formRef.current;}
+ async function setCover(files){
+  const keys=await uploadFiles(files.slice(0,1));
+  if(!keys[0])return;
+  const f=current();change({...f,mediaForm:{...f.mediaForm,cover_key:keys[0]}});
+ }
+ async function addList(kind,limit,files){
+  const f0=current(),rows=f0.mediaForm[kind],room=limit-rows.length;
+  if(room<=0){setError(kind==='gallery'?'轮播图最多 20 张':'详情图最多 50 张');return;}
+  const keys=await uploadFiles(files.slice(0,room));
+  if(!keys.length)return;
+  const f=current(),next=[...f.mediaForm[kind]];
+  for(const key of keys){if(!next.some(r=>r.object_key===key)&&next.length<limit)next.push({object_key:key,alt_text:''});}
+  change({...f,mediaForm:{...f.mediaForm,[kind]:next}});
+ }
+ async function setSku(index,files){
+  const keys=await uploadFiles(files.slice(0,1));
+  if(!keys[0])return;
+  const f=current();change({...f,skus:f.skus.map((s,n)=>n===index?{...s,imageKey:keys[0]}:s)});
+ }
+
+ function applyLibrary(keys){
+  if(!library||locked||!Array.isArray(keys)||!keys.length||
+     keys.some(k=>!uploadedKey(k)))return;
+
+  const f=current();
+
+  if(!f.mediaForm)return;
+
+  if(library.kind==='cover'){
+   change({...f,mediaForm:{
+    ...f.mediaForm,cover_key:keys[0]
+   }});
+  }else if(library.kind==='sku'){
+   const index=library.index;
+   if(!f.skus[index])return;
+
+   change({...f,skus:f.skus.map(
+    (row,n)=>n===index?{...row,imageKey:keys[0]}:row
+   )});
+  }else if(library.kind==='gallery'||library.kind==='detail'){
+   const kind=library.kind;
+   const limit=kind==='gallery'?20:50;
+   const next=[...f.mediaForm[kind]];
+
+   for(const key of keys){
+    if(next.length<limit&&
+       !next.some(row=>row.object_key===key)){
+     next.push({object_key:key,alt_text:''});
+    }
+   }
+
+   change({...f,mediaForm:{
+    ...f.mediaForm,[kind]:next
+   }});
+  }
+
+  setLibrary(null);
+ }
+
  function list(kind,label,limit){
-  const rows=m[kind],remaining=items.filter(i=>!rows.some(r=>r.object_key===i.object_key));
-  return <div className="editor-skus"><div className="editor-sku-head"><strong>{label}（{rows.length}/{limit}）</strong></div>
-  <label className="editor-field">添加{label}<select aria-label={'添加'+label} value="" disabled={locked||!ready||rows.length>=limit||!remaining.length} onChange={e=>{if(e.target.value)patch(kind,[...rows,{object_key:e.target.value,alt_text:''}]);}}>
-   <option value="">选择资源添加</option>{remaining.map(i=><option key={i.object_key} value={i.object_key}>{i.object_key.slice(-12)} · {i.width_px}×{i.height_px}</option>)}
-  </select></label>
-  {rows.map((row,i)=><div className="editor-sku" key={row.object_key}><div className="editor-sku-head"><strong>{label} {i+1}</strong><Space wrap>
-   <Button htmlType="button" disabled={!ready} onClick={()=>setPreview(row.object_key)} aria-label={'预览'+label+' '+(i+1)}>预览</Button>
-   <Button htmlType="button" disabled={locked||i===0} aria-label={'上移'+label+' '+(i+1)} onClick={()=>patch(kind,moveImage(rows,i,-1))}>上移</Button>
-   <Button htmlType="button" disabled={locked||i===rows.length-1} aria-label={'下移'+label+' '+(i+1)} onClick={()=>patch(kind,moveImage(rows,i,1))}>下移</Button>
-   <Button htmlType="button" disabled={locked} aria-label={'移除'+label+' '+(i+1)} onClick={()=>{if(window.confirm('仅移除'+label+'关联，不删除资源文件。确认？'))patch(kind,rows.filter((_,n)=>n!==i));}}>移除</Button>
-  </Space></div><ImageSelect label={label+' '+(i+1)+'资源'} value={row.object_key} items={items.filter(x=>x.object_key===row.object_key||!rows.some(y=>y.object_key===x.object_key))} disabled={locked||!ready} onChange={key=>{if(key)patch(kind,rows.map((x,n)=>n===i?{...x,object_key:key}:x));}}/>
-  <label className="editor-field">{label} {i+1} 替代文字<input aria-label={label+' '+(i+1)+' 替代文字'} value={row.alt_text??''} maxLength={255} disabled={locked} onChange={e=>patch(kind,rows.map((x,n)=>n===i?{...x,alt_text:e.target.value}:x))}/></label></div>)}
-  </div>;
+  const rows=m[kind];
+  return <div className="editor-media-row"><span className="editor-label">{label}</span><div className="editor-skus"><div className="editor-sku-head"><span className="product-detail-note">{rows.length}/{limit}</span><Button htmlType="button"
+    disabled={locked||rows.length>=limit}
+    onClick={()=>setLibrary({
+     kind,max:limit-rows.length,
+     excluded:rows.map(row=>row.object_key)
+    })}>选择{label}</Button></div>
+  <div className="catalog-image-grid">{rows.map((row,i)=><div className="catalog-image-tile" key={row.object_key}>
+   <Preview merchant={merchant} product={form.product_id} token={token} objectKey={row.object_key} onExpired={onExpired}/>
+   <Space wrap>
+    <Button htmlType="button" disabled={locked||i===0} aria-label={'上移'+label+' '+(i+1)} onClick={()=>change({...form,mediaForm:{...m,[kind]:moveImage(rows,i,-1)}})}>上移</Button>
+    <Button htmlType="button" disabled={locked||i===rows.length-1} aria-label={'下移'+label+' '+(i+1)} onClick={()=>change({...form,mediaForm:{...m,[kind]:moveImage(rows,i,1)}})}>下移</Button>
+    <Button htmlType="button" disabled={locked} aria-label={'移除'+label+' '+(i+1)} onClick={()=>change({...form,mediaForm:{...m,[kind]:rows.filter((_,n)=>n!==i)}})}>移除</Button>
+   </Space>
+   <label className="editor-field">{label} {i+1} 替代文字<input aria-label={label+' '+(i+1)+' 替代文字'} value={row.alt_text??''} maxLength={255} disabled={locked} onChange={e=>change({...form,mediaForm:{...m,[kind]:rows.map((x,n)=>n===i?{...x,alt_text:e.target.value}:x)}})}/></label>
+  </div>)}</div>
+  </div></div>;
  }
- return <Card title="商品图片" data-testid="merchant-product-media" extra={!m&&canEnable&&<Button disabled={disabled||!merchant||!ready} htmlType="button" onClick={()=>change({...form,mediaForm:emptyMedia()})}>管理商品图片</Button>}>
- {!m?<><p className="product-detail-note">{canEnable?'图片上传只登记本商家资源，不自动发布商品。':'已有正式商品的历史图片尚未预填，暂不开放此草稿图片编辑，以免覆盖原关联。'}</p>{error&&<Alert type="warning" showIcon message={error}/>}<Button htmlType="button" disabled={disabled} onClick={()=>{setError('');setRetry(n=>n+1);}}>刷新图片资源</Button></>:<>
- <p>图片存放在独立文件目录，草稿只保存关联路径。支持 JPEG/PNG，单张不超过2 MiB，边长不超过2048像素。取消编辑不删除已上传的资源。</p>
- <fieldset disabled={disabled||uploading} className="editor-skus">
- <label className="editor-field">选择本地商品图片<input ref={input} type="file" accept="image/jpeg,image/png" aria-label="选择本地商品图片" onChange={e=>{setFile(e.target.files?.[0]||null);setError('');setNotice('');}}/></label>
- <Space wrap><Button htmlType="button" type="primary" aria-label="上传图片" autoInsertSpace={false} loading={uploading} disabled={locked||!file||!merchant} onClick={upload}>上传图片</Button><Button htmlType="button" disabled={disabled||uploading} onClick={()=>{setError('');setRetry(n=>n+1);}}>刷新图片资源</Button><span role="status">{ready?'商家资源 '+items.length+' 张':'正在读取或资源暂不可用'}</span></Space>
+ const showBasic=parts!=='sku',showSku=parts!=='basic';
+ return <div className="editor-media editor-v7-media" data-testid={parts==='sku'?undefined:'merchant-product-media'}>
+ {!m?<p className="product-detail-note">{canEnable?'正在准备图片上传。':'已有正式商品的历史图片尚未预填，暂不开放此草稿图片编辑，以免覆盖原关联。'}</p>:<>
  {error&&<Alert type="error" message={error} showIcon/>}{notice&&<Alert type="success" message={notice} showIcon/>}
- <ImageSelect label="商品主图" value={m.cover_key} items={items} disabled={locked||!ready} onChange={key=>{if(!key&&m.cover_key&&!window.confirm('清除草稿主图关联？'))return;patch('cover_key',key);setPreview(key);}}/>
- {ready?<Preview merchant={merchant} product={form.product_id} token={token} objectKey={preview||m.cover_key} onExpired={onExpired}/>:<p>图片资源未授权或暂不可用，原关联保留。</p>}
- {list('gallery','轮播图',20)}
- {list('detail','详情图',50)}
- <div className="editor-skus"><strong>SKU 图片</strong>{form.skus.map((s,i)=><div key={i} className="editor-sku">
- <ImageSelect label={'SKU '+(i+1)+' 图片'} value={s.imageKey} items={items} disabled={locked||!ready} onChange={key=>{change({...form,skus:form.skus.map((x,n)=>n===i?{...x,imageKey:key}:x)});setPreview(key);}}/>
- <span>{s.sku_code||'尚未填写SKU编码'}</span>{s.imageKey&&<Button htmlType="button" disabled={!ready} onClick={()=>setPreview(s.imageKey)} aria-label={'预览SKU '+(i+1)+' 图片'}>预览</Button>}</div>)}</div>
- </fieldset></>}
- </Card>;
+ {showBasic&&<div className="editor-cover-row">
+  <span className="editor-label">商品封面图</span>
+  <div className="catalog-image-tile catalog-cover-tile">
+   <Preview merchant={merchant} product={form.product_id} token={token} objectKey={m.cover_key} onExpired={onExpired} cover/>
+   <Space wrap>
+    <Button htmlType="button" disabled={locked}
+     onClick={()=>setLibrary({kind:'cover',max:1})}>
+     {m.cover_key?'更换主图':'选择主图'}
+    </Button>
+    {m.cover_key&&<Button htmlType="button" disabled={locked} aria-label="移除主图" onClick={()=>change({...form,mediaForm:{...m,cover_key:''}})}>移除</Button>}
+   </Space>
+   <p className="product-detail-note">建议尺寸 800×800，支持 JPG/PNG，单张不超过 2MB，最多 1 张。</p>
+  </div>
+ </div>}
+ {showBasic&&list('gallery','轮播图',20)}
+ {showSku&&<div className="editor-skus"><strong>规格图片</strong><div className="catalog-image-grid">{form.skus.map((s,i)=><div className="catalog-image-tile" key={i}>
+  <span>{s.spec_label||('规格 '+(i+1))}{s.sku_code?' · '+s.sku_code:''}</span>
+  <Preview merchant={merchant} product={form.product_id} token={token} objectKey={s.imageKey} onExpired={onExpired}/>
+  <Space wrap>
+   <Button htmlType="button" disabled={locked}
+     onClick={()=>setLibrary({kind:'sku',index:i,max:1})}>
+     {s.imageKey?'更换图片':'选择图片'}
+    </Button>
+   {s.imageKey&&<Button htmlType="button" disabled={locked} aria-label={'移除规格 '+(i+1)+' 图片'} onClick={()=>change({...form,skus:form.skus.map((x,n)=>n===i?{...x,imageKey:''}:x)})}>移除</Button>}
+  </Space>
+ </div>)}</div></div>}
+ </>}
+
+ {library&&merchant&&<ImageLibraryPicker
+  open={true}
+  portal="merchant"
+  merchant={merchant}
+  token={token}
+  onExpired={onExpired}
+  max={library.max}
+  excluded={library.excluded||[]}
+  onClose={()=>setLibrary(null)}
+  onSelect={applyLibrary}
+ />}
+ </div>;
 }

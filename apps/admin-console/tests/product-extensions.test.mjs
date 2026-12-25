@@ -12,7 +12,7 @@ test('legacy draft omits absent extensions',()=>assert.deepEqual(serializeExtens
 test('extension roundtrip preserves data, null and leading zero',()=>{
  const f=form(),p=serializeExtensions(f);
  assert.deepEqual(p.specifications,specs);
- assert.equal(p.attributes.barcode,'00123');assert.equal(p.attributes.warranty_summary,null);
+ assert.equal(p.attributes.barcode,'00123');assert.equal(p.attributes.origin_country_code,'CN');assert.equal(p.attributes.warranty_summary,null);
  assert.deepEqual(p.attributes.parameters,attributes.parameters);
 });
 test('rename SKU or option value keeps association, remove value clears affected choice only',()=>{

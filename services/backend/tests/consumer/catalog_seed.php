@@ -9,7 +9,7 @@ try {
         $db->commit();exit;
     }
     if(($argv[1]??'')==='revoke'){
-        $db->exec("UPDATE products SET status=0 WHERE id IN (994001,994010) AND merchant_id=994001");
+        $db->exec("UPDATE products SET status=0 WHERE id IN (994001,994005,994010) AND merchant_id=994001");
         $db->commit();exit;
     }
     $db->exec("INSERT INTO merchants(id,public_id,name,status,review_status,approved_at) VALUES (994001,'catalog-ci-merchant','CI Approved',1,'approved','2020-01-01'),(994002,'catalog-ci-draft','CI Draft',1,'draft',NULL)");
@@ -21,6 +21,10 @@ try {
     $db->exec("INSERT INTO product_skus(id,merchant_id,product_id,sku_code,price,sale_status,cost_price) SELECT id,merchant_id,id,CONCAT('CI-PUBLIC-',id),12.34,IF(id=994008,0,1),1.23 FROM products WHERE id BETWEEN 994001 AND 994012");
     $db->exec("INSERT INTO product_skus(id,merchant_id,product_id,sku_code,price,sale_status) VALUES(994013,994001,994001,'CI-PUBLIC-extra',999999999999.99,1),(994014,994001,994001,'CI-PUBLIC-no-stock',0.01,1)");
     $db->exec("INSERT INTO inventory(merchant_id,store_id,sku_id,quantity,reserved_quantity) SELECT merchant_id,CASE WHEN id=994006 THEN 994003 WHEN id=994007 THEN 994002 ELSE 994001 END,id,5,IF(id=994004,5,0) FROM product_skus WHERE id BETWEEN 994001 AND 994013");
+    if((int)$db->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='platform_catalog_categories'")->fetchColumn()===1){
+        $db->exec("INSERT INTO platform_catalog_categories(id,parent_id,category_code,category_name) VALUES (994101,NULL,'CI-CAT-ROOT','CI Root'),(994102,994101,'CI-CAT-PARENT','CI Parent'),(994103,994102,'CI-CAT-LEAF','CI Leaf')");
+        $db->exec("INSERT INTO product_catalog_links(merchant_id,product_id,platform_category_id) VALUES (994001,994001,994103),(994001,994005,994103),(994001,994010,994103)");
+    }
 
     $root=getenv('VALUE_CATALOG_IMAGE_ROOT');
     if(!$root||!is_dir($root)) throw new RuntimeException('Private fixture directory required');

@@ -1,5 +1,5 @@
 // Keep identifiers, exact decimals and integer counts as strings.
-export const filterFields=[['keyword','商品关键词',200,'商品编号 / SPU / 名称'],['merchant_public_id','商家公开编号',36,'精确编号'],['category_id','商家分类编号',20,'精确编号'],['platform_category_id','平台分类编号',20,'精确编号'],['brand_id','品牌编号',20,'精确编号'],['status','商品状态',3,'原始状态数字 0–255'],['review_status','审核原状态',24,'精确状态代码']];
+export const filterFields=[['keyword','商品关键词',200,'商品编号 / SPU / 名称'],['merchant_public_id','商家公开编号',36,'精确编号'],['platform_category_id','商品分类编号',20,'精确编号'],['brand_id','品牌编号',20,'精确编号'],['status','商品状态',3,'原始状态数字 0–255'],['review_status','审核原状态',24,'精确状态代码']];
 export const cleanFilters=values=>Object.fromEntries(filterFields.flatMap(([key])=>{const v=String(values[key]??'').trim();return v===''?[]:[[key,v]];}));
 export function catalogQuery(page,size,filters){return new URLSearchParams({page:String(page),page_size:String(size),...cleanFilters(filters)}).toString();}
 export const displayValue=v=>v===null||v===undefined||v===''?'—':String(v);

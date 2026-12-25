@@ -337,3 +337,225 @@
     font-size: calc(var(--or) * 30);
   }
 }
+
+
+/* Profile compact layout */
+.pf-page {
+  background: #f7f6f5;
+  color: #222;
+}
+
+.pf-page :deep(.app-nav),
+.pf-chrome {
+  background: #c5221f;
+  border-radius: 0;
+}
+
+.pf-scroll {
+  background: #f7f6f5;
+}
+
+.pf-body {
+  padding: 16px;
+  border-radius: 0;
+}
+
+.pf-hero {
+  min-height: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 16px;
+  background: #fff;
+  border-radius: 12px;
+}
+
+.pf-hero-bg,
+.pf-hero-shade {
+  display: none;
+}
+
+.pf-avatar-wrap {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border: 2px solid #f0eeed;
+  box-shadow: none;
+}
+
+.pf-identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.pf-caption {
+  display: block;
+  margin: 0;
+  max-width: none;
+  color: #222;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
+  text-shadow: none;
+}
+
+.pf-public-id {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  color: #595959;
+  font-size: 13px;
+  text-align: left;
+}
+
+.pf-card {
+  margin-top: 12px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: none;
+}
+
+.pf-page .pf-row {
+  gap: 10px;
+  min-height: 58px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e4e0de;
+}
+
+.pf-page .pf-row:last-child {
+  border-bottom: 0;
+}
+
+.pf-icon-box {
+  display: none;
+}
+
+.pf-label {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.pf-value {
+  font-size: 14px;
+  color: #595959;
+  line-height: 1.5;
+}
+
+.pf-chevron {
+  width: 16px;
+  height: 16px;
+}
+
+.pf-notice {
+  margin-top: 12px;
+  padding: 12px;
+  min-height: 0;
+  gap: 8px;
+  border-radius: 8px;
+  background: #fff7f4;
+}
+
+.pf-notice-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pf-notice-text {
+  font-size: 13px;
+  color: #595959;
+}
+
+.pf-edit-card {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+}
+
+.pf-edit-title {
+  font-size: 16px;
+}
+
+.pf-edit-input {
+  font-size: 15px;
+}
+
+.pf-edit-hint {
+  font-size: 13px;
+  color: #595959;
+}
+
+.pf-footer-cancel,
+.pf-footer-save {
+  font-size: 15px;
+  border-radius: 8px;
+}
+
+.pf-footer-save {
+  background: #c5221f;
+}
+
+
+/* Profile settings layout v2 */
+.pf-body {
+  padding: 12px 16px;
+}
+
+.pf-card {
+  margin-top: 0;
+  padding: 0 16px;
+  background: #fff;
+  border-radius: 10px;
+}
+
+.pf-page .pf-row {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  gap: 12px;
+  padding: 12px 0;
+  box-sizing: border-box;
+  border-bottom: 1px solid #eee;
+}
+
+.pf-page .pf-avatar-row {
+  min-height: 84px;
+  justify-content: space-between;
+}
+
+.pf-avatar-wrap {
+  width: 56px;
+  height: 56px;
+  border: 1px solid #eee;
+  box-shadow: none;
+}
+
+.pf-label {
+  font-size: 16px;
+  font-weight: 400;
+  color: #222;
+}
+
+.pf-value {
+  font-size: 14px;
+  color: #595959;
+  line-height: 1.5;
+}
+
+.pf-chevron {
+  width: 16px;
+  height: 16px;
+  opacity: .55;
+}
+
+.pf-action-row:focus-visible {
+  outline: 2px solid #c5221f;
+  outline-offset: 2px;
+}
+
+.pf-notice {
+  background: transparent;
+  padding: 8px 0;
+}

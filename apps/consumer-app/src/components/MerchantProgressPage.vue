@@ -81,6 +81,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -128,7 +130,7 @@ async function loadFromOnboardingMe() {
       preview: false,
       error: {
         title: '暂无已提交的入驻申请',
-        description: '仅展示本人已提交、非 draft 的申请记录；申请提交仍待正式接口。',
+        description: '还没有已提交的入驻申请。请先在商家入驻页提交资料。',
         retryable: false,
       },
     }
@@ -237,7 +239,7 @@ function goBack() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

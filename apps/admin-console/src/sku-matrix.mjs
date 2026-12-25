@@ -1,4 +1,5 @@
 import {blankDetail} from './product-extensions.mjs';
+import {normalizeMoney} from './sku-input.mjs';
 const empty=v=>v===null||v===undefined||v==='';
 export function blankSku(options=[]){return {sku_code:'',spec_label:'',price:'',list_price:'',imageKey:'',detail:{...blankDetail(),selected:options.map(()=>'')}};}
 const fail=m=>{throw Error(m);};
@@ -30,9 +31,10 @@ export function applySkuBatch(form,indices,key,value){
  if(!['price','list_price','weight_grams','length_mm','width_mm','height_mm'].includes(key))fail('不支持此批量字段');
  if(!indices.length||new Set(indices).size!==indices.length||indices.some(i=>!Number.isInteger(i)||i<0||i>=form.skus.length))fail('请选择有效SKU');
  const physical=!['price','list_price'].includes(key);
+ if(!physical)value=normalizeMoney(value);
  if(physical){
   if(!form.specEnabled||!/^(0|[1-9][0-9]{0,9})$/.test(value)||value.length===10&&value>'4294967295')fail('请输入有效的非负整数');
- }else if(!/^(0|[1-9][0-9]{0,11})\.[0-9]{2}$/.test(value))fail('请输入精确两位小数金额');
+ }else if(!/^(0|[1-9][0-9]{0,11})\.[0-9]{2}$/.test(value))fail('请输入有效价格，例如 12 或 12.5');
  const picked=new Set(indices);
  return {...form,skus:form.skus.map((s,i)=>!picked.has(i)?s:physical?{...s,detail:{...s.detail,[key]:value}}:{...s,[key]:value})};
 }

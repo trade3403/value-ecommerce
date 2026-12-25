@@ -30,8 +30,13 @@
         </view>
         <view class="b16d-card">
           <text class="b16d-heading">{{ item.channel_label || '服务渠道' }}</text>
-          <text class="b16d-text">{{ item.channel_value || '暂未确认' }}</text>
+          <text class="b16d-text">{{ item.channel_value || '可点餐' }}</text>
           <text class="b16d-text">{{ item.channel_hint }}</text>
+        </view>
+        <view class="b16d-card">
+          <text class="b16d-heading">菜单</text>
+          <text v-if="!(item.menu || []).length" class="b16d-text">暂无已发布菜品</text>
+          <text v-for="row in item.menu || []" :key="row.public_id" class="b16d-text">{{ row.title }} · ¥{{ row.price_display }}</text>
         </view>
         <text v-if="previewNote" class="b16d-note">{{ previewNote }}</text>
       </template>
@@ -40,16 +45,19 @@
     <template #footer>
       <view v-if="item" class="b16d-footer">
         <HomeButton
-          class="b16d-action is-disabled"
-          disabled
+          class="b16d-action"
+          :class="{ 'is-disabled': !item.order_enabled || ordering }"
+          :disabled="!item.order_enabled || ordering"
           @click="onOrder"
-        >{{ item.order_label || '服务暂未开放' }}</HomeButton>
+        >{{ ordering ? '提交中…' : (item.order_label || '提交点餐') }}</HomeButton>
       </view>
     </template>
   </AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -65,6 +73,7 @@ const payload = ref(null)
 const forceFail = ref(false)
 const forceUnavailable = ref(false)
 const forcePartial = ref(false)
+const ordering = ref(false)
 
 const item = computed(() => payload.value?.item || null)
 const previewNote = computed(() => (payload.value?.preview ? (payload.value.note || '') : ''))
@@ -103,8 +112,25 @@ async function reload() {
   }
 }
 
-function onOrder() {
-  uni.showToast({ title: item.value?.order_blocked_reason || '服务暂未开放', icon: 'none' })
+async function onOrder() {
+  if (!item.value?.order_enabled) {
+    showConsumerToast({ title: item.value?.order_blocked_reason || '当前为仅浏览', icon: 'none' })
+    return
+  }
+  ordering.value = true
+  try {
+    const first = (item.value.menu || [])[0]
+    const data = await consumerApi.food.order(brandId.value, {
+      idempotency_key: `food_${Date.now().toString(36)}`,
+      item_public_id: first?.public_id,
+      quantity: 1,
+    })
+    showConsumerToast({ title: data?.note || '已提交点餐', icon: 'none' })
+  } catch (err) {
+    showConsumerToast({ title: err?.message || '点餐失败', icon: 'none' })
+  } finally {
+    ordering.value = false
+  }
 }
 
 function goBack() {

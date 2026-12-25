@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace app\consumer;
 
+require_once __DIR__ . '/ConsumerCapability.php';
+
 use app\ConsumerVideoRead;
 use PDO;
 use think\Request;
@@ -15,7 +17,7 @@ final class ConsumerPublishedVideoController
     }
     public static function handle(Request $request,string $action):Response
     {
-        if (getenv('CONSUMER_VIDEO_ENABLED')!=='1' || ($action==='products' && getenv('CONSUMER_CATALOG_ENABLED')!=='1')) {
+        if (getenv('CONSUMER_VIDEO_ENABLED')!=='1' || ($action==='products' && !ConsumerCapability::enabledUnlessOff('CONSUMER_CATALOG_ENABLED'))) {
             return self::error('CAPABILITY_DISABLED',503);
         }
         try {

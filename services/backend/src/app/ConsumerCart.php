@@ -40,7 +40,9 @@ final class ConsumerCart
         return ['id'=>$row['id'],'sku_id'=>$row['sku_id'],'store_id'=>$row['store_id'],'quantity'=>$qty,'selected'=>(int)$row['selected']===1,
             'available'=>$offer!==null&&$qty>=1&&$qty<=(int)$offer['available_quantity'],
             'product_id'=>$offer['product_id']??null,'merchant_public_id'=>$offer['merchant_public_id']??null,
-            'name'=>$offer['name']??null,'spec_label'=>$offer['spec_label']??null,'price'=>$offer['price']??null];
+            'name'=>$offer['name']??null,'spec_label'=>$offer['spec_label']??null,'price'=>$offer['price']??null,
+            'store_name'=>$offer['store_name']??null,'merchant_name'=>$offer['merchant_name']??null,
+            'cover_url'=>$offer['cover_url']??null];
     }
     public static function list(PDO $db,string $actor,int $page=1,int $size=20): array
     {

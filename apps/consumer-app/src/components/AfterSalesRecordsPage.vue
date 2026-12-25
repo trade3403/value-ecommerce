@@ -107,6 +107,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import AppGlobalState from './AppGlobalState.vue'
@@ -122,6 +124,7 @@ import {
   afterSalesKindLabel,
   afterSalesReasonLabel,
   afterSalesStateLabel,
+  currencyAmountLabel,
   formatDisplayTime,
   friendlyRef,
 } from '../utils/display-labels.js'
@@ -162,10 +165,7 @@ function icon(name) {
 }
 
 function formatAmount(amount, currency) {
-  const value = amount == null ? '' : String(amount)
-  if (!value) return '—'
-  const code = currency == null || currency === '' ? '' : String(currency)
-  return code ? `${code} ${value}` : value
+  return currencyAmountLabel(amount, currency)
 }
 
 function mapApiError(err) {
@@ -221,7 +221,7 @@ async function fetchPage(nextPage, { append = false } = {}) {
     const known = new Map(filters.value.map((f) => [f.id, f]))
     list.forEach((row) => {
       if (row.state && !known.has(row.state)) {
-        known.set(row.state, { id: row.state, label: row.state })
+        known.set(row.state, { id: row.state, label: afterSalesStateLabel(row.state) })
       }
     })
     filters.value = [
@@ -305,7 +305,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

@@ -54,3 +54,15 @@ metadata:
 
 ## AD-UI-00 后台全面升级 / AD-UI-01 接续（2026-12-07）
 用户确认按 CRMEB V6 交互参考全面优化平台后台，完整要求、AD-UI-00～09 任务及门禁见仓库 docs/development/admin-console/ADMIN_UI_UPGRADE.md。先统一公共布局、导航及组件，再商品六区独立编辑/SKU、富文本及其余菜单；保留深蓝品牌、React/AntD、ThinkPHP 8.1、MySQL 5.7、真实 API 及既有权限/业务门禁。上次实际部署 Run 47669222662、package 146144187001、origin-update 146144262000 均成功，应用 b2f49c87a954f1aef3839c7adca1882ef022acf2，154表1491列305FK不变，无迁移。规范已归档 f29170a、AGENTS 已更新 49a4d8e；当前文档同步，不代表业务实现或视觉验收。AD-UI-01 待查实际源码和参考、制定公共组件及真实测试；CRMEB 登录后页面未核验。CI 通过后增量部署原测试服务器，不另建验收服务器、不重复迁移；只操作 A 线，APP 最后。截图留 Artifact，仅回传精简文字链接。
+
+## 全局业务弹窗规范
+
+业务弹窗必须水平、垂直居中。禁止新增原生 alert、confirm、prompt 业务调用。保留浏览器 beforeunload 安全提醒。异步确认必须等待用户选择后才执行写操作。
+
+详细规范：.agents/skills/value-ecommerce-ui/references/dialog-standard.md
+
+
+<!-- VE_GLOBAL_DIALOG_STANDARD -->
+## 全局弹窗开发规范
+
+所有弹窗相关任务必须先读取 `docs/development/GLOBAL_DIALOG_STANDARD.md`，按对应应用规范执行，不得混用四端弹窗样式。

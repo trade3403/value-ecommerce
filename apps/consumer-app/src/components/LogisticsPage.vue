@@ -195,6 +195,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import AppGlobalState from './AppGlobalState.vue'
@@ -205,7 +207,12 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { classifyApiError } from '../utils/global-state.js'
-import { formatDisplayTime } from '../utils/display-labels.js'
+import {
+  deliveryMethodLabel as mappedDeliveryMethodLabel,
+  formatDisplayTime,
+  shipmentStateLabel as mappedShipmentStateLabel,
+  trackEventLabel as mappedTrackEventLabel,
+} from '../utils/display-labels.js'
 
 /**
  * B9-05 / C04-2 物流详情：
@@ -254,7 +261,7 @@ const trackingNo = computed(() => {
 const statusTitle = computed(() => {
   const state = activeShipment.value?.state
   return typeof state === 'string' && state.trim()
-    ? (shipmentStateLabel(state) || state.trim())
+    ? (shipmentStateLabel(state) || '物流状态待确认')
     : (shipments.value.length ? '发货记录' : '暂无发货记录')
 })
 const statusDesc = computed(() => {
@@ -286,48 +293,18 @@ function formatTime(value) {
   return formatDisplayTime(value, '')
 }
 
-const SHIPMENT_STATE_LABELS = {
-  pending: '待发货',
-  shipped: '已发货',
-  in_transit: '运输中',
-  out_for_delivery: '派送中',
-  delivered: '已送达',
-  returned: '已退回',
-  exception: '运输异常',
-}
-
-const TRACK_EVENT_LABELS = {
-  picked_up: '已揽收',
-  in_transit: '运输中',
-  arrived: '到达中转站',
-  out_for_delivery: '派送中',
-  delivered: '已签收',
-  exception: '运输异常',
-}
-
-const DELIVERY_METHOD_LABELS = {
-  express: '快递配送',
-  self_pickup: '到店自提',
-  same_day: '当日达',
-  local: '同城配送',
-}
-
 function shipmentStateLabel(state) {
-  const raw = typeof state === 'string' ? state.trim() : ''
-  if (!raw) return ''
-  return SHIPMENT_STATE_LABELS[raw.toLowerCase()] || raw
+  return mappedShipmentStateLabel(state)
 }
 
 function deliveryMethodLabel(value) {
   const raw = typeof value === 'string' ? value.trim() : ''
   if (!raw) return '—'
-  return DELIVERY_METHOD_LABELS[raw.toLowerCase()] || raw
+  return mappedDeliveryMethodLabel(raw)
 }
 
 function trackEventLabel(kind) {
-  const raw = typeof kind === 'string' ? kind.trim() : ''
-  if (!raw) return ''
-  return TRACK_EVENT_LABELS[raw.toLowerCase()] || raw
+  return mappedTrackEventLabel(kind)
 }
 
 function trackEventTitle(event) {
@@ -573,7 +550,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

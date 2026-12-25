@@ -20,6 +20,7 @@ try{
     check(Cart::list($db,$a)['total']==='0','empty');
     $r=Cart::put($db,$a,$s,$st,2);$id=$r['id'];
     check($r['quantity']===2&&$r['selected']&&$r['available']&&$r['price']==='12.34','put');
+    check($r['store_name']==='CI Store'&&$r['merchant_name']==='CI Cart'&&$r['cover_url']===null,'put projection');
     check(Cart::put($db,$a,$s,$st,2)['id']===$id,'absolute replay');
     check(Cart::list($db,$a)['total']==='1','unique row');
     check(Cart::list($db,$b)['total']==='0','isolation');

@@ -86,12 +86,19 @@ export function ensureDemoSession() {
     let existing = ''
     if (typeof globalThis.uni?.getStorageSync === 'function') {
       existing = globalThis.uni.getStorageSync(TOKEN_KEY) || ''
-    } else if (globalThis.sessionStorage) {
+    }
+    if (!existing && globalThis.localStorage) {
+      existing = globalThis.localStorage.getItem(TOKEN_KEY) || ''
+    }
+    if (!existing && globalThis.sessionStorage) {
       existing = globalThis.sessionStorage.getItem(TOKEN_KEY) || ''
     }
     if (existing) return
     if (typeof globalThis.uni?.setStorageSync === 'function') {
       globalThis.uni.setStorageSync(TOKEN_KEY, DEMO_TOKEN)
+    }
+    if (globalThis.localStorage) {
+      globalThis.localStorage.setItem(TOKEN_KEY, DEMO_TOKEN)
     } else if (globalThis.sessionStorage) {
       globalThis.sessionStorage.setItem(TOKEN_KEY, DEMO_TOKEN)
     }
@@ -218,7 +225,7 @@ export function resolveDemoFallback(path, method = 'GET', body = undefined) {
     const m = pathname.match(/^\/products\/([^/]+)$/)
     if (m && verb === 'GET') {
       const id = decodeURIComponent(m[1])
-      const record = buildProductFixtureDetail(id) || buildProductFixtureDetail('fixture-apple')
+      const record = buildProductFixtureDetail(id)
       if (!record) return undefined
       return { record, preview: true }
     }

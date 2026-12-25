@@ -35,7 +35,12 @@
 
     <template #footer>
       <view v-if="item" class="b16d-footer">
-        <HomeButton class="b16d-action is-disabled" disabled @click="onPurchase">
+        <HomeButton
+          class="b16d-action"
+          :class="{ 'is-disabled': !item.purchase_enabled }"
+          :disabled="!item.purchase_enabled || purchasing"
+          @click="onPurchase"
+        >
           {{ item.purchase_label || '服务暂未开放' }}
         </HomeButton>
       </view>
@@ -44,6 +49,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -53,12 +60,14 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { assetUrl } from '../utils/assets.js'
+import { customerFacingDescription } from '../utils/display-labels.js'
 
 const serviceId = ref('')
 const bootLoading = ref(true)
 const payload = ref(null)
 const forceFail = ref(false)
 const forceUnavailable = ref(false)
+const purchasing = ref(false)
 
 const item = computed(() => payload.value?.item || null)
 const previewNote = computed(() => (payload.value?.preview ? (payload.value.note || '') : (payload.value?.note || '')))
@@ -85,22 +94,23 @@ function mapFormalService(data) {
   return {
     query_ok: true,
     preview: false,
-    note: data.distance_policy_confirmed === false
-      ? '定位规则未确认；不计算距离、不伪造公里数。'
-      : '',
+    note: data.location?.note
+      || (data.distance_policy_confirmed ? '定位可选：未授权前不计算距离。' : '定位关闭：不展示距离。'),
     item: {
       title: data.title,
       title_display: data.title,
-      intro_note: data.description || '本地生活公开投影',
-      price_display: '',
-      price_note: '交易未授权；仅展示公开资料。',
+      intro_note: customerFacingDescription(data.description) || '本地生活服务',
+      price_display: data.price_display ? `¥${data.price_display}` : '',
+      price_note: data.action?.available
+        ? (data.action?.trade_mode === 'book' ? '可提交预约' : '可购买或下单')
+        : (data.action?.blocked_reason || '当前仅可浏览'),
       conditions: [
-        data.has_coordinates ? '门店坐标已登记（距离不计算）' : '门店坐标未登记',
-        `分类：${data.category_id || '—'}`,
-        data.action?.blocked_reason || '本地生活仅公开投影；交易未授权。',
-      ],
+        data.has_coordinates ? '' : '暂不显示距离',
+        data.action?.available ? '可按页面提示操作' : (data.action?.blocked_reason || ''),
+      ].filter(Boolean),
+      purchase_enabled: !!data.action?.available,
       purchase_label: data.action?.label || '服务暂未开放',
-      purchase_blocked_reason: data.action?.blocked_reason || '交易未授权',
+      purchase_blocked_reason: data.action?.blocked_reason || '',
       distance_m: data.distance_m,
       raw: data,
     },
@@ -133,8 +143,21 @@ async function reload() {
   }
 }
 
-function onPurchase() {
-  uni.showToast({ title: item.value?.purchase_blocked_reason || '服务暂未开放', icon: 'none' })
+async function onPurchase() {
+  if (!item.value?.purchase_enabled) {
+    showConsumerToast({ title: item.value?.purchase_blocked_reason || '服务暂未开放', icon: 'none' })
+    return
+  }
+  purchasing.value = true
+  try {
+    const key = `ll_book_${serviceId.value}_${Date.now().toString(36)}`
+    const data = await consumerApi.localLife.book(serviceId.value, { idempotency_key: key })
+    showConsumerToast({ title: data?.note || '已登记', icon: 'none' })
+  } catch (err) {
+    showConsumerToast({ title: err?.message || '操作失败', icon: 'none' })
+  } finally {
+    purchasing.value = false
+  }
 }
 
 function goBack() {

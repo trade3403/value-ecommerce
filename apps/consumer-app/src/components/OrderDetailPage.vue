@@ -30,7 +30,7 @@
               mode="aspectFit"
             />
             <view class="od-status-copy">
-              <text class="od-status-title">{{ record.status_label || record.status }}</text>
+              <text class="od-status-title">{{ record.status_label || orderStatusLabel(record.status) || '状态待确认' }}</text>
               <text v-if="record.status_hint" class="od-status-hint">{{ record.status_hint }}</text>
             </view>
           </view>
@@ -152,6 +152,14 @@
                   <text class="od-goods-price">{{ item.display_price || formatPrice(item.unit_price) }}</text>
                   <text class="od-goods-qty">×{{ item.quantity || 1 }}</text>
                 </view>
+                <HomeButton
+                  v-if="reviewActionLabel(item)"
+                  class="od-review-btn"
+                  :disabled="busy"
+                  @click="openWriteReview(item)"
+                >
+                  {{ reviewActionLabel(item) }}
+                </HomeButton>
               </view>
             </view>
 
@@ -173,11 +181,14 @@
             </view>
 
             <view class="od-meta">
-              <view class="od-meta-row">
+              <view class="od-meta-row od-meta-row-no">
                 <text class="od-meta-label">订单编号</text>
-                <view class="od-meta-order-no">
-                  <text class="od-meta-value od-meta-no">{{ orderNo }}</text>
-                  <HomeButton class="od-copy" @click="copyOrderNo">复制</HomeButton>
+                <view class="od-meta-no-body">
+                  <text class="od-meta-no">{{ orderNo }}</text>
+                  <HomeButton class="od-copy" aria-label="复制订单编号" @click="copyOrderNo">
+                    <view class="od-copy-icon" aria-hidden="true"></view>
+                    <text>复制</text>
+                  </HomeButton>
                 </view>
               </view>
               <view class="od-meta-row">
@@ -202,7 +213,7 @@
             <view v-if="reviewsLoading" class="od-reviews-hint">正在读取本人评价…</view>
             <view v-else-if="reviewsError" class="od-reviews-hint">{{ reviewsError }}</view>
             <view v-else-if="!ownReviews.length" class="od-reviews-hint">
-              暂无本人评价记录。发表评价与公开评价暂未开放。
+              暂无本人评价记录
             </view>
             <view
               v-for="review in ownReviews"
@@ -219,17 +230,15 @@
               </view>
               <view class="od-meta-row">
                 <text class="od-meta-label">审核状态</text>
-                <text class="od-meta-value">{{ review.moderation_status || '—' }}</text>
+                <text class="od-meta-value">{{ reviewModerationLabel(review.moderation_status) }}</text>
               </view>
               <view class="od-meta-row">
                 <text class="od-meta-label">匿名</text>
-                <text class="od-meta-value">{{ review.anonymous_flag || '—' }}</text>
+                <text class="od-meta-value">{{ yesNoLabel(review.anonymous_flag) }}</text>
               </view>
               <text v-if="review.review_text" class="od-review-text">{{ review.review_text }}</text>
-              <text class="od-reviews-hint">
-                商品 {{ friendlyRef(review.product_id) }} · 规格 {{ friendlyRef(review.sku_id) }} · {{ formatDisplayTime(review.created_at, '') }}
-              </text>
-              <text class="od-reviews-hint">待审核等状态不等于审核通过；本列表非公开评价。</text>
+              <text class="od-reviews-hint">{{ formatDisplayTime(review.created_at, '') }}</text>
+              <text class="od-reviews-hint">审核通过后才会出现在商品评价里。</text>
             </view>
           </view>
 
@@ -251,21 +260,38 @@
       </HomeButton>
     </view>
     </template>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { executeOrderAction } from '../utils/order-actions.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { classifyApiError } from '../utils/global-state.js'
-import { formatDisplayTime, friendlyRef } from '../utils/display-labels.js'
+import { formatDisplayTime, friendlyRef, orderStatusLabel, orderTimelineStatusLabel, reviewModerationLabel, yesNoLabel } from '../utils/display-labels.js'
 
 /**
  * 订单详情：C04 商品明细分页；C03-2 状态历史分页。
@@ -297,7 +323,17 @@ const deliverySnapshotError = ref('')
 let requestSeq = 0
 let statusEventsSeq = 0
 
-const footerActions = computed(() => (Array.isArray(record.value?.actions) ? record.value.actions : []))
+const footerActions = computed(() => {
+  const actions = Array.isArray(record.value?.actions) ? [...record.value.actions] : []
+  if (hasRealConsumerApi() && record.value?.status === 'shipped' && !actions.some((item) => item?.id === 'confirm_receipt')) {
+    actions.push({ id: 'confirm_receipt', label: '确认收货', style: 'primary' })
+  }
+  return actions
+})
+const canReviewOrder = computed(() => {
+  const status = String(record.value?.status || '')
+  return status === 'shipped' || status === 'received'
+})
 const storeName = computed(() => record.value?.store_name || record.value?.merchant_name || '店铺')
 const orderNo = computed(() => record.value?.order_no || record.value?.public_id || '')
 const shopIconUrl = computed(() => assetUrl('static/order-detail/shop.svg'))
@@ -367,9 +403,7 @@ function actionClass(action) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 /** 保持金额字符串精度，不做 Number 重算 */
@@ -397,6 +431,10 @@ function itemKey(item, index) {
 function normalizeItem(row) {
   if (!row || typeof row !== 'object') return null
   return {
+    id: row.id == null ? '' : String(row.id),
+    order_item_id: row.order_item_id == null ? (row.id == null ? '' : String(row.id)) : String(row.order_item_id),
+    product_id: row.product_id == null ? '' : String(row.product_id),
+    sku_id: row.sku_id == null ? '' : String(row.sku_id),
     sku_name_snapshot: row.sku_name_snapshot == null ? '' : String(row.sku_name_snapshot),
     quantity: row.quantity == null ? '' : String(row.quantity),
     unit_price: row.unit_price == null ? '' : String(row.unit_price),
@@ -454,26 +492,10 @@ function syncDebug() {
   }
 }
 
-/** 仅展示服务端状态码原文，不编造支付/签收/退款结论 */
-const STATUS_CODE_LABELS = {
-  pending_payment: '待付款',
-  pending_shipment: '待发货',
-  pending_receipt: '待收货',
-  pending_review: '待评价',
-  completed: '已完成',
-  cancelled: '已取消',
-  closed: '已关闭',
-  refunding: '退款处理中',
-  refunded: '已退款',
-  draft: '草稿',
-  reserved: '已预留',
-  submitted: '已提交',
-}
-
 function statusCodeLabel(code) {
   const raw = code == null || code === '' ? '' : String(code).trim()
   if (!raw) return '—'
-  return STATUS_CODE_LABELS[raw.toLowerCase()] || raw
+  return orderTimelineStatusLabel(raw)
 }
 
 function countryLabel(code) {
@@ -506,6 +528,35 @@ function normalizeStatusEvent(row) {
     to_status: to,
     created_at: row?.created_at == null ? '' : String(row.created_at),
   }
+}
+
+function reviewedItem(item) {
+  const itemId = String(item?.id || item?.order_item_id || '')
+  if (!itemId) return null
+  return ownReviews.value.find((review) => String(review.order_item_id) === itemId) || null
+}
+
+function reviewActionLabel(item) {
+  if (!canReviewOrder.value) return ''
+  const existing = reviewedItem(item)
+  if (!existing) return '去评价'
+  if (existing.moderation_status === 'pending') return '评价待审核'
+  if (existing.moderation_status === 'approved') return '已评价'
+  if (existing.moderation_status === 'rejected') return '评价未通过'
+  return '已提交评价'
+}
+
+function openWriteReview(item) {
+  if (!orderId.value) return
+  const itemId = item?.id || item?.order_item_id
+  if (!itemId) {
+    toast('缺少可评价的商品明细')
+    return
+  }
+  uni.navigateTo({
+    url: `/pages/write-review/index?order_id=${encodeURIComponent(orderId.value)}&order_item_id=${encodeURIComponent(String(itemId))}`,
+    fail: () => toast('评价页尚未接通'),
+  })
 }
 
 function normalizeReview(row) {
@@ -825,7 +876,7 @@ async function runAction(action) {
 
 function confirmDialog(title, content, confirmText = '确认收货') {
   return new Promise((resolve) => {
-    uni.showModal({
+    showConsumerConfirm({
       title,
       content,
       confirmText,
@@ -841,7 +892,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

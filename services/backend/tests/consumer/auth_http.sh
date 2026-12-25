@@ -28,7 +28,7 @@ stop_server() {
 
 cd "$backend_dir"
 export CONSUMER_AUTH_RATE_DIR="$work/rate"
-unset CONSUMER_AUTH_ENABLED
+export CONSUMER_AUTH_ENABLED=0
 php -S 127.0.0.1:18763 -t public ../tests/router.php >"$work/server-off.log" 2>&1 &
 pid=$!
 for _ in $(seq 1 20); do

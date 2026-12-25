@@ -24,9 +24,9 @@ final class VideoDraftAssetService
         string $actor,
         string $merchant,
         string $version,
-        string $sha,
+        ?string $sha,
         callable $authenticate
-    ): void {
+    ): string {
         if ($authenticate($db) !== $actor) {
             throw new DomainException('FORBIDDEN');
         }
@@ -65,6 +65,12 @@ final class VideoDraftAssetService
                AND BINARY v.state='draft'
                AND BINARY c.state='draft'
                AND NOT EXISTS (
+                   SELECT 1 FROM video_versions newer
+                   WHERE newer.merchant_id=v.merchant_id
+                     AND newer.video_id=v.video_id
+                     AND newer.id>v.id
+               )
+               AND NOT EXISTS (
                  SELECT 1 FROM video_review_requests r
                  WHERE r.merchant_id=v.merchant_id
                    AND r.version_id=v.id
@@ -75,9 +81,11 @@ final class VideoDraftAssetService
         if (!$row) {
             throw new DomainException('VERSION_NOT_FOUND');
         }
-        if (!hash_equals($row['content_hash'], $sha)) {
+        if ($sha!==null
+            && !hash_equals($row['content_hash'], $sha)) {
             throw new DomainException('CONTENT_HASH_MISMATCH');
         }
+        return (string)$row['content_hash'];
     }
     public static function ingest(
         PDO $db,
@@ -86,7 +94,8 @@ final class VideoDraftAssetService
         string $version,
         $source,
         string $sha,
-        callable $authenticate
+        callable $authenticate,
+        bool $replace=false
     ): array {
         foreach ([$actor, $merchant, $version] as $id) {
             if (!preg_match('/\A[1-9][0-9]{0,19}\z/D', $id)
@@ -105,9 +114,9 @@ final class VideoDraftAssetService
         try {
             // Authorize before consuming any upload bytes.
             $db->beginTransaction();
-            self::authorize(
+            $previousHash=self::authorize(
                 $db, $actor, $merchant, $version,
-                $sha, $authenticate
+                $replace?null:$sha, $authenticate
             );
             $db->commit();
             // File I/O does not hold database locks.
@@ -116,8 +125,39 @@ final class VideoDraftAssetService
             $db->beginTransaction();
             self::authorize(
                 $db, $actor, $merchant, $version,
-                $sha, $authenticate
+                $replace?$previousHash:$sha,
+                $authenticate
             );
+
+            if ($replace) {
+                self::q(
+                    $db,
+                    "UPDATE video_versions
+                     SET content_hash=?
+                     WHERE merchant_id=? AND id=?",
+                    [$sha,$merchant,$version]
+                );
+
+                self::q(
+                    $db,
+                    "UPDATE video_draft_assets
+                     SET actor_user_id=?,
+                         object_key=?,
+                         content_sha256=?,
+                         mime_type=?,
+                         size_bytes=?
+                     WHERE merchant_id=? AND version_id=?",
+                    [
+                        $actor,
+                        $asset['object_key'],
+                        $sha,
+                        $asset['mime_type'],
+                        $asset['size'],
+                        $merchant,
+                        $version
+                    ]
+                );
+            }
             self::q(
                 $db,
                 'INSERT INTO video_draft_assets

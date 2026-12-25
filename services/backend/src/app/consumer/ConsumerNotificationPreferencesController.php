@@ -65,13 +65,27 @@ final class ConsumerNotificationPreferencesController
             $q = $db->prepare('SELECT channel_kind,topic_code,enabled_preference,updated_at FROM consumer_notification_preferences WHERE user_id=CAST(? AS UNSIGNED) ORDER BY channel_kind,topic_code');
             $q->execute([$userId]);
             $items = [];
+            $seen = [];
             while ($row = $q->fetch(\PDO::FETCH_ASSOC)) {
+                $channel = (string) $row['channel_kind'];
+                $topic = (string) $row['topic_code'];
+                $seen[$channel . ':' . $topic] = true;
                 $items[] = [
-                    'channel_kind' => (string) $row['channel_kind'],
-                    'topic_code' => (string) $row['topic_code'],
+                    'channel_kind' => $channel,
+                    'topic_code' => $topic,
                     'enabled' => (int) $row['enabled_preference'] === 1,
                     'updated_at' => (string) $row['updated_at'],
                 ];
+            }
+            foreach (['order', 'promo', 'system', 'chat'] as $topic) {
+                if (!isset($seen['in_app:' . $topic])) {
+                    $items[] = [
+                        'channel_kind' => 'in_app',
+                        'topic_code' => $topic,
+                        'enabled' => false,
+                        'updated_at' => '',
+                    ];
+                }
             }
             return self::reply(['data' => ['items' => $items]]);
         } catch (\Throwable) {

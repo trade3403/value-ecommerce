@@ -11,6 +11,10 @@ const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:1280,height:800}});
  await page.goto('http://127.0.0.1:18762/#/products/draft/'+draft+'?merchant=ci-shop-a');
+ const loginBtn=page.getByRole('button',{name:'登录',exact:true});
+ const logoutBtn=page.getByRole('button',{name:'退出登录',exact:true});
+ await Promise.race([loginBtn.waitFor({timeout:15000}),logoutBtn.waitFor({timeout:15000})]);
+ if(await logoutBtn.isVisible()){await logoutBtn.click();await loginBtn.waitFor();}
  await page.getByLabel('账号',{exact:true}).fill('admin');
  await page.getByLabel('密码',{exact:true}).fill(process.env.VALUE_CI_PASSWORD);
  await page.getByRole('button',{name:'登录',exact:true}).click();
@@ -48,6 +52,7 @@ try{
  await panel.getByRole('button',{name:'检查发布范围'}).click();
  await panel.getByText('此草稿已创建商品 '+result.product_id,{exact:true}).waitFor();
  assert.equal(await panel.getByRole('button',{name:'执行隔离商品写入'}).count(),0);
- assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+ assert.match(await page.evaluate(()=>sessionStorage.getItem('ve-admin-session-token')||localStorage.getItem('ve-admin-session-token')||''),/^[a-f0-9]{64}$/);
+ assert.equal(/[?&#](access_token|token)=/.test(page.url()),false);
  console.log('Catalog publication browser: real preflight, confirmation cancel, receipt-bound create, unpublished status, consumed draft guard passed');
 }finally{await browser.close();}

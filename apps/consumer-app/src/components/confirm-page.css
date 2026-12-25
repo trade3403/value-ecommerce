@@ -327,7 +327,7 @@
 }
 
 .confirm-row-placeholder {
-  color: #999;
+  color: #595959;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -406,58 +406,105 @@
 }
 
 .confirm-mask {
+  --or: calc(min(100vw, 600px) / 750);
   position: fixed;
   inset: 0;
   z-index: 40;
   background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: flex-end;
+  justify-content: center;
+}
+
+.confirm-mask :where(button, .uni-button, uni-button) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  line-height: inherit;
+}
+
+.confirm-mask :where(button, .uni-button, uni-button)::after {
+  display: none;
 }
 
 .confirm-sheet {
   width: 100%;
+  max-width: 600px;
   padding:
-    calc(var(--or) * 28)
-    calc(var(--or) * 28)
-    calc(var(--or) * 28 + env(safe-area-inset-bottom, 0px));
-  border-radius: calc(var(--or) * 24) calc(var(--or) * 24) 0 0;
+    16px
+    16px
+    calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 12px 12px 0 0;
   background: #fff;
   box-sizing: border-box;
 }
 
 .confirm-sheet-title {
   display: block;
-  font-size: calc(var(--or) * 34);
+  font-size: 18px;
   font-weight: 700;
-  margin-bottom: calc(var(--or) * 20);
+  line-height: 1.3;
+  color: #222;
+  margin-bottom: 12px;
 }
 
 .confirm-remark-input {
+  display: block;
   width: 100%;
-  min-height: calc(var(--or) * 180);
-  padding: calc(var(--or) * 20);
-  border-radius: calc(var(--or) * 16);
-  background: #f7f7f7;
-  font-size: calc(var(--or) * 30);
+  min-height: 132px;
+  padding: 12px;
+  border: 1px solid #e4e0de;
+  border-radius: 8px;
+  background: #f7f6f5;
+  color: #222;
+  font-size: 14px;
+  line-height: 1.5;
   box-sizing: border-box;
+}
+
+.confirm-remark-input :deep(textarea),
+.confirm-remark-input :deep(.uni-textarea-textarea) {
+  width: 100%;
+  height: 108px;
+  min-height: 108px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #222;
+  font-size: 14px;
+  line-height: 1.5;
+  box-sizing: border-box;
+  resize: none;
+}
+
+.confirm-remark-placeholder {
+  color: #595959;
 }
 
 .confirm-remark-count {
   display: block;
-  margin-top: calc(var(--or) * 12);
+  margin-top: 8px;
   text-align: right;
-  color: #999;
-  font-size: calc(var(--or) * 24);
+  color: #595959;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .confirm-sheet-done {
-  margin-top: calc(var(--or) * 24);
+  margin-top: 16px;
   width: 100%;
-  height: calc(var(--or) * 88);
-  border-radius: calc(var(--or) * 44);
-  background: #e60012;
+  min-height: 48px;
+  height: 48px;
+  border-radius: 24px;
+  background: #c5221f;
   color: #fff;
-  font-size: calc(var(--or) * 32);
+  font-size: 16px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;

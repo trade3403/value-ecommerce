@@ -21,7 +21,7 @@ final class CatalogDraftInput
             self::invalid('body');
         }
         if (!$body instanceof stdClass) self::invalid('body');
-        self::fields($body, ['merchant_public_id','category_id','platform_category_id','brand_id','name','subtitle','summary','unit_name','skus','idempotency_key','product_id','draft_id','expected_version','attributes','specifications','media'], 'body');
+        self::fields($body, ['merchant_public_id','category_id','platform_category_id','brand_id','name','subtitle','summary','unit_name','skus','idempotency_key','product_id','draft_id','expected_version','attributes','specifications','media','detail_html','shipping_mode','free_shipping'], 'body');
         $product = $body->product_id ?? null;
         $version = $body->expected_version ?? null;
         $draft = $body->draft_id ?? null;
@@ -57,7 +57,7 @@ final class CatalogDraftInput
         }
         $result = [
             'merchant_public_id'=>self::ascii($body->merchant_public_id ?? null, '/\A[A-Za-z0-9_-]{1,36}\z/D', 'merchant_public_id'),
-            'category_id'=>self::id($body->category_id ?? null, 'category_id'),
+            'category_id'=>!property_exists($body,'category_id')||$body->category_id===null||$body->category_id===''?null:self::id($body->category_id, 'category_id'),
             'platform_category_id'=>self::id($body->platform_category_id ?? null, 'platform_category_id'),
             'brand_id'=>isset($body->brand_id) ? self::id($body->brand_id, 'brand_id') : null,
             'name'=>self::plain($body->name ?? null, 200, 'name'),
@@ -74,6 +74,28 @@ final class CatalogDraftInput
         if (property_exists($body,'attributes')) $result['attributes']=self::attributes($body->attributes);
         if (property_exists($body,'specifications')) $result['specifications']=self::specifications($body->specifications,$normalized);
         if (property_exists($body,'media')) $result['media']=self::media($body->media,$normalized);
+        if (property_exists($body,'detail_html')) {
+            require_once __DIR__.'/CatalogDetailHtml.php';
+            $result['detail_html']=CatalogDetailHtml::sanitize($body->detail_html);
+            $detail=CatalogDetailHtml::detailMedia($result['detail_html'] ?? '');
+            if ($detail!==[] && !isset($result['media'])) self::invalid('media');
+            if (isset($result['media'])) $result['media']['detail']=$detail;
+        }
+        // Optional shipping is omitted from old clients so existing hashes stay stable.
+        if (property_exists($body,'shipping_mode') || property_exists($body,'free_shipping')) {
+            $mode=$body->shipping_mode ?? null;
+            if ($mode==='') $mode=null;
+            if ($mode!==null) $mode=self::ascii($mode,'/\A(?:express|pickup)\z/D','shipping_mode');
+            $free=$body->free_shipping ?? null;
+            if ($free==='') $free=null;
+            if ($free!==null) {
+                if ($free===0 || $free==='0') $free=0;
+                elseif ($free===1 || $free==='1') $free=1;
+                else self::invalid('free_shipping');
+            }
+            $result['shipping_mode']=$mode;
+            $result['free_shipping']=$free;
+        }
         return $result;
     }
 

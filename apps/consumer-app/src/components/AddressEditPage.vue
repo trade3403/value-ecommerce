@@ -53,7 +53,7 @@
                 class="ae-input"
                 v-model="form.recipient_phone"
                 maxlength="20"
-                type="number"
+                type="tel"
                 placeholder="请输入手机号"
                 placeholder-class="ae-placeholder"
                 @focus="focusField('ae-f-phone')"
@@ -148,7 +148,7 @@
               aria-hidden="true"
             />
             <view class="ae-error-copy">
-              <text class="ae-error-title">保存失败，请重试</text>
+              <text class="ae-error-title">{{ saveErrorTitle }}</text>
               <text class="ae-error-sub">已保留输入内容</text>
             </view>
           </view>
@@ -171,6 +171,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, onUnmounted, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -193,6 +195,7 @@ const bootLoading = ref(false)
 const bootError = ref('')
 const saving = ref(false)
 const saveError = ref(false)
+const saveErrorTitle = ref('保存失败，请重试')
 const wantDefault = ref(false)
 const wasDefault = ref(false)
 const listCount = ref(0)
@@ -261,7 +264,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function focusField(id) {
@@ -377,6 +380,16 @@ function validate(payload) {
     toast('请填写完整收货信息')
     return false
   }
+  if (!/^[+0-9() -]{7,32}$/.test(payload.recipient_phone)) {
+    saveError.value = true
+    saveErrorTitle.value = '联系电话不正确，请填写有效手机号'
+    scrollIntoView.value = ''
+    setTimeout(() => {
+      scrollIntoView.value = 'ae-f-phone'
+    }, 16)
+    toast('联系电话不正确，请填写有效手机号')
+    return false
+  }
   return true
 }
 
@@ -387,6 +400,7 @@ async function save() {
 
   saving.value = true
   saveError.value = false
+  saveErrorTitle.value = '保存失败，请重试'
   try {
     if (isEdit.value) {
       await consumerApi.addresses.update(addressId.value, payload)
@@ -395,10 +409,11 @@ async function save() {
         await consumerApi.addresses.makeDefault(addressId.value)
       }
     } else {
-      await consumerApi.addresses.create({
-        ...payload,
-        is_default: wantDefault.value || listCount.value === 0,
-      })
+      const created = await consumerApi.addresses.create(payload)
+      const createdId = created?.record?.id || created?.id
+      if ((wantDefault.value || listCount.value === 0) && createdId) {
+        await consumerApi.addresses.makeDefault(createdId)
+      }
     }
 
     toast(isEdit.value ? '地址已更新' : '地址已保存')
@@ -410,11 +425,14 @@ async function save() {
     })
   } catch (err) {
     saveError.value = true
+    saveErrorTitle.value = err?.code === 'INVALID_REQUEST' || err?.status === 422
+      ? '收货信息不符合要求，请核对电话和地址'
+      : (err?.message || '保存失败，请重试')
     scrollIntoView.value = ''
     setTimeout(() => {
       scrollIntoView.value = 'ae-error'
     }, 16)
-    toast(err?.message || '保存失败，请重试')
+    toast(saveErrorTitle.value)
   } finally {
     saving.value = false
   }

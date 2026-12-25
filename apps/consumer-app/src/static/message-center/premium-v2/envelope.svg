@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180">
+<defs>
+<linearGradient id="paper" x2="1" y2="1">
+<stop stop-color="#fffaf4"/>
+<stop offset="1" stop-color="#ffc8b9"/>
+</linearGradient>
+<linearGradient id="seal" x2="1" y2="1">
+<stop stop-color="#ff7765"/>
+<stop offset="1" stop-color="#d71920"/>
+</linearGradient>
+</defs>
+<circle cx="120" cy="85" r="74" fill="#fff3ed"/>
+<circle cx="120" cy="85" r="61" fill="#fff8f4"/>
+<ellipse cx="120" cy="153" rx="64" ry="9" fill="#efdcd5"/>
+<g transform="rotate(-8 120 98)">
+<rect x="61" y="62" width="126" height="84" rx="15" fill="#e8a18f"/>
+<rect x="55" y="55" width="126" height="84" rx="15"
+fill="url(#paper)" stroke="#eeb6a7" stroke-width="2"/>
+<path d="M58 62l60 43 60-43"
+fill="none" stroke="#d86a58" stroke-width="4" stroke-linejoin="round"/>
+<path d="M58 132l43-39M178 132l-43-39"
+stroke="#e9a897" stroke-width="2.5" fill="none"/>
+<circle cx="118" cy="105" r="13" fill="url(#seal)"/>
+<path d="M112 105l4 4 8-9"
+fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M188 19l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#efba64"/>
+<circle cx="38" cy="62" r="5" fill="#edb5a5"/>
+<circle cx="203" cy="111" r="4" fill="#efc3b5"/>
+<circle cx="68" cy="22" r="3" fill="#f0c391"/>
+</svg>

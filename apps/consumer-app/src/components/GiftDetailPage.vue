@@ -30,7 +30,7 @@
         </view>
         <view class="b16d-card">
           <text class="b16d-heading">活动资格</text>
-          <text class="b16d-text">{{ item.eligibility || '资格待确认' }}</text>
+          <text class="b16d-text">{{ item.eligibility || '登录用户可领一次' }}</text>
           <text class="b16d-text">可用状态：{{ item.available ? '可用' : '暂不可用' }}</text>
         </view>
         <text v-if="previewNote" class="b16d-note">{{ previewNote }}</text>
@@ -39,8 +39,13 @@
 
     <template #footer>
       <view v-if="item" class="b16d-footer">
-        <HomeButton class="b16d-action is-disabled" disabled @click="onClaim">
-          {{ item.claim_label || '领取功能待接入' }}
+        <HomeButton
+          class="b16d-action"
+          :class="{ 'is-disabled': !canClaim }"
+          :disabled="!canClaim"
+          @click="onClaim"
+        >
+          {{ claiming ? '领取中…' : (item.claim_label || '领取消费值') }}
         </HomeButton>
       </view>
     </template>
@@ -48,6 +53,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -56,15 +63,18 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { customerFacingError } from '../utils/display-labels.js'
 
 const giftId = ref('')
 const bootLoading = ref(true)
 const payload = ref(null)
 const forceFail = ref(false)
 const forceUnavailable = ref(false)
+const claiming = ref(false)
 
 const item = computed(() => payload.value?.item || null)
-const previewNote = computed(() => (payload.value?.preview ? (payload.value.note || '') : ''))
+const previewNote = computed(() => payload.value?.note || '')
+const canClaim = computed(() => !claiming.value && item.value?.claim_enabled === true)
 const fatalError = computed(() => {
   if (payload.value?.query_ok === true && item.value) return null
   const err = payload.value?.error
@@ -99,8 +109,25 @@ async function reload() {
   }
 }
 
-function onClaim() {
-  uni.showToast({ title: item.value?.claim_blocked_reason || '领取功能待接入', icon: 'none' })
+async function onClaim() {
+  if (!canClaim.value || !item.value?.id) {
+    showConsumerToast({ title: item.value?.claim_blocked_reason || item.value?.claim_label || '暂不可领取', icon: 'none' })
+    return
+  }
+  claiming.value = true
+  try {
+    const key = `gift_detail_${item.value.id}_${Date.now().toString(36)}`
+    const data = await consumerApi.gifts.claim(item.value.id, { idempotency_key: key })
+    showConsumerToast({
+      title: data?.credited ? `已到账 ${data.reward_units || ''} 消费值` : '领取完成',
+      icon: 'none',
+    })
+    await reload()
+  } catch (err) {
+    showConsumerToast({ title: customerFacingError(err, '领取失败'), icon: 'none' })
+  } finally {
+    claiming.value = false
+  }
 }
 
 function goBack() {

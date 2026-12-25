@@ -13,7 +13,7 @@ export function isUiFixtureCheckoutPreview(data) {
 export function adaptRealCheckoutPreview(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.items)) return null
   const goodsDisplay = formatAmountLabel(data.goods_amount)
-  const payableDisplay = formatAmountLabel(data.payable_amount)
+  const payableDisplay = formatAmountLabel(data.payable_amount || data.goods_amount)
   return {
     preview: data.preview === true,
     items: data.items.map((item) => ({
@@ -35,8 +35,8 @@ export function adaptRealCheckoutPreview(data) {
       payable_amount: data.payable_amount,
     },
     delivery: {
-      label: data.delivery_status === 'unverified' ? '快递配送·待核验' : '待确认',
-      note: '配送方式以正式规则为准',
+      label: data.delivery_status === 'local' || data.shipping_amount === '0.00' ? '快递配送' : (data.delivery_status === 'unverified' ? '快递配送·待核验' : '待确认'),
+      note: data.shipping_amount === '0.00' ? '当前运费为 0，正式运费规则接入后以结算结果为准' : '配送方式以正式规则为准',
     },
     can_submit: data.can_create_order === true,
     snapshot_token: typeof data.snapshot_token === 'string' ? data.snapshot_token : '',

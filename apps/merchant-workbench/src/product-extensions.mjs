@@ -1,11 +1,12 @@
 // Draft-only form mapping. Never silently drop a previously stored extension.
-export const attributeFields=[
- ['SPU编码','spu_code',64],['商品条码','barcode',64],['搜索关键词','search_keywords',500],
+export const storedAttributeFields=[
+ ['商品货号','spu_code',64],['商品条码','barcode',64],['搜索关键词','search_keywords',500],
  ['生产商','manufacturer_name',160],['产地编码（两位大写字母）','origin_country_code',2],
  ['售后保障摘要','warranty_summary',500]
 ];
-export const physicalFields=[['SKU条码','barcode',64],['重量（克）','weight_grams',10],['长度（毫米）','length_mm',10],['宽度（毫米）','width_mm',10],['高度（毫米）','height_mm',10]];
-export const blankAttributes=()=>({...Object.fromEntries(attributeFields.map(([,k])=>[k,''])),parameters:[]});
+export const attributeFields=[['售后保障摘要','warranty_summary',500]];
+export const physicalFields=[['规格条码','barcode',64],['重量（克）','weight_grams',10],['长度（毫米）','length_mm',10],['宽度（毫米）','width_mm',10],['高度（毫米）','height_mm',10]];
+export const blankAttributes=()=>({...Object.fromEntries(storedAttributeFields.map(([,k])=>[k,''])),parameters:[]});
 export const blankDetail=()=>({...Object.fromEntries(physicalFields.map(([,k])=>[k,''])),selected:[]});
 const fail=message=>{throw new Error(message);};
 const fold=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
@@ -26,10 +27,10 @@ export function hydrateExtensions(payload,skus){
  if(!Array.isArray(spec.options)||!Array.isArray(spec.sku_details)||spec.sku_details.length!==skus.length)fail('规格草稿不完整，禁止截断保存');
  const options=spec.options.map(o=>({option_name:o.option_name,values:[...o.values]}));
  const details=new Map(spec.sku_details.map(d=>[d.sku_code,d]));
- if(details.size!==skus.length)fail('规格草稿SKU重复');
+ if(details.size!==skus.length)fail('规格草稿货号重复');
  const mapped=skus.map(s=>{
   const d=details.get(s.sku_code);
-  if(!d||!Array.isArray(d.selections)||d.selections.length!==options.length)fail('规格草稿SKU关联不完整');
+  if(!d||!Array.isArray(d.selections)||d.selections.length!==options.length)fail('规格草稿关联不完整');
   const selected=options.map(o=>{
    const matches=d.selections.filter(x=>x.option_name===o.option_name);
    if(matches.length!==1)fail('规格组关联不完整');
@@ -45,7 +46,7 @@ export function serializeExtensions(form){
  const result={};
  if(form.attributes!==null){
   const a=form.attributes,out={};
-  for(const [label,k,max] of attributeFields)out[k]=text(a[k],max,label,true);
+  for(const [label,k,max] of storedAttributeFields)out[k]=text(a[k],max,label,true);
   if(out.origin_country_code&&!/^[A-Z]{2}$/.test(out.origin_country_code))fail('产地编码必须为两位大写字母');
   if(!Array.isArray(a.parameters)||a.parameters.length>50)fail('商品参数最多50条');
   const seen=new Set();
@@ -70,17 +71,17 @@ export function serializeExtensions(form){
   });
   const combinations=new Set(),codes=new Set();
   const sku_details=form.skus.map((sku,i)=>{
-   if(codes.has(fold(sku.sku_code)))fail('SKU编码重复');
+   if(codes.has(fold(sku.sku_code)))fail('货号重复');
    codes.add(fold(sku.sku_code));
    const d=sku.detail;
    const selections=options.map((o,n)=>{
     const idx=d.selected[n];
-    if(typeof idx!=='string'||!/^(0|[1-9][0-9]*)$/.test(idx)||!Object.hasOwn(o.values,idx))fail('请选择SKU '+(i+1)+'的'+o.option_name);
+    if(typeof idx!=='string'||!/^(0|[1-9][0-9]*)$/.test(idx)||!Object.hasOwn(o.values,idx))fail('请选择规格 '+(i+1)+'的'+o.option_name);
     return {option_name:o.option_name,value_label:o.values[Number(idx)]};
    });
-   if(options.length){const key=JSON.stringify(selections.map(x=>x.value_label));if(combinations.has(key))fail('SKU规格组合重复，请调整SKU '+(i+1));combinations.add(key);}
-   const row={sku_code:sku.sku_code,barcode:text(d.barcode,64,'SKU条码 '+(i+1),true)};
-   for(const [label,k] of physicalFields.slice(1))row[k]=uint(d[k],label+' SKU '+(i+1));
+   if(options.length){const key=JSON.stringify(selections.map(x=>x.value_label));if(combinations.has(key))fail('规格组合重复，请调整规格 '+(i+1));combinations.add(key);}
+   const row={sku_code:sku.sku_code,barcode:text(d.barcode,64,'规格条码 '+(i+1),true)};
+   for(const [label,k] of physicalFields.slice(1))row[k]=uint(d[k],label+' 规格 '+(i+1));
    return {...row,selections};
   });
   result.specifications={options,sku_details};

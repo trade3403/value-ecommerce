@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace app\consumer;
 
+require_once __DIR__ . '/ConsumerCapability.php';
+
 use PDO;
 use PDOException;
 use RuntimeException;
@@ -23,7 +25,7 @@ final class ConsumerAuthService
 
     private static function enabled(): bool
     {
-        return getenv('CONSUMER_AUTH_ENABLED') === '1';
+        return ConsumerCapability::enabledUnlessOff('CONSUMER_AUTH_ENABLED');
     }
 
     private static function database(): PDO

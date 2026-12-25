@@ -112,6 +112,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
@@ -186,7 +188,7 @@ function mapApiError(err) {
   if (status === 404) {
     return {
       title: '私信接口尚未开放',
-      description: err?.message || '生产环境可能尚未发布；隔离联调需 CONSUMER_API_ORIGIN 与 029',
+      description: err?.message || '这项服务暂未开放，请稍后重试',
       retryable: true,
     }
   }
@@ -299,7 +301,7 @@ function goAccount() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {

@@ -144,7 +144,7 @@ const STORE_META = {
     },
     categories_tab: {
       available: true,
-      label: '店铺分类',
+      label: '商品分类',
       path: '/pages/store-categories/index?id=fixture-store-life',
       message: '',
     },
@@ -177,7 +177,7 @@ const STORE_META = {
     },
     categories_tab: {
       available: true,
-      label: '店铺分类',
+      label: '商品分类',
       path: '/pages/store-categories/index?id=fixture-store-fresh',
       message: '',
     },
@@ -210,7 +210,7 @@ const STORE_META = {
     },
     categories_tab: {
       available: false,
-      label: '店铺分类',
+      label: '商品分类',
       path: '',
       message: '店铺暂不可访问',
     },

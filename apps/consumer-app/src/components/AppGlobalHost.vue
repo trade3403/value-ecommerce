@@ -28,8 +28,10 @@
 
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
+import { onHide, onShow } from '@dcloudio/uni-app'
 import AppGlobalState from './AppGlobalState.vue'
 import AppUpdateDialog from './AppUpdateDialog.vue'
+import { getConsumerToken } from '../api/client.js'
 import {
   emitGlobalState,
   normalizeTrustedUpdatePayload,
@@ -45,13 +47,26 @@ const updateChannel = ref('')
 const isPrimaryHost = ref(false)
 
 let unsubscribe = null
-/** 跨页面布局单例：仅当前前台宿主响应 */
-let primaryToken = 0
-let localToken = 0
+/** 跨页面布局单例：仅当前前台宿主响应。编号必须按实例保存，不能共用一个 localToken。 */
+let primarySeq = 0
+let activeHostId = 0
+let hostId = 0
+
+function activateHost() {
+  hostId = ++primarySeq
+  activeHostId = hostId
+  isPrimaryHost.value = true
+  // 已重新登录时，关掉保活页上一次留下的失效弹窗。
+  if (getConsumerToken()) sessionVisible.value = false
+}
 
 function onGlobalEvent(event) {
-  if (localToken !== primaryToken) return
   if (!event || typeof event !== 'object') return
+  if (event.type === 'session-clear') {
+    sessionVisible.value = false
+    return
+  }
+  if (hostId !== activeHostId) return
   if (event.type === 'session') {
     sessionVisible.value = true
     return
@@ -88,8 +103,7 @@ function onChannelBlocked() {
 }
 
 onMounted(() => {
-  localToken = ++primaryToken
-  isPrimaryHost.value = true
+  activateHost()
   unsubscribe = subscribeGlobalState(onGlobalEvent)
   if (typeof window !== 'undefined') {
     window.__consumerGlobalHost = {
@@ -98,6 +112,14 @@ onMounted(() => {
       hideUpdate: () => emitGlobalState({ type: 'update-clear' }),
     }
   }
+})
+
+onShow(() => {
+  activateHost()
+})
+
+onHide(() => {
+  isPrimaryHost.value = false
 })
 
 onUnmounted(() => {

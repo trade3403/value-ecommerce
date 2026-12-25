@@ -54,6 +54,46 @@ test('API error envelope is decoded and 401 clears the saved session', async () 
   assert.equal(storedToken, '')
 })
 
+test('stale 401 does not clear a newer login token', async () => {
+  const previousUni = globalThis.uni
+  const oldToken = TOKEN
+  const newToken = 'b'.repeat(64)
+  storedToken = oldToken
+  let finish
+  globalThis.uni = {
+    getStorageSync: () => storedToken,
+    setStorageSync: (_key, value) => { storedToken = value },
+    removeStorageSync: () => { storedToken = '' },
+    request(options) {
+      lastRequest = options
+      finish = () => options.success({ statusCode: 401, data: { code: 'UNAUTHENTICATED', message: 'UNAUTHENTICATED' } })
+    },
+  }
+  try {
+    const pending = consumerRequest('/auth/me')
+    storedToken = newToken
+    finish()
+    await assert.rejects(pending, error => error.status === 401)
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.equal(storedToken, newToken)
+    assert.equal(getConsumerToken(), newToken)
+  } finally {
+    if (previousUni === undefined) delete globalThis.uni
+    else globalThis.uni = previousUni
+  }
+})
+
+test('unauthenticated 401 without a token asks the customer to sign in', async () => {
+  storedToken = ''
+  setResponse(401, { code: 'UNAUTHENTICATED', message: 'UNAUTHENTICATED' })
+  await assert.rejects(
+    consumerRequest('/cart'),
+    error => error.code === 'UNAUTHENTICATED' && error.status === 401 && error.message === '请先登录。',
+  )
+  assert.equal(storedToken, '')
+})
+
 test('product client targets the C consumer catalog route without mock data', async () => {
   setResponse(503, { code: 'CATALOG_UNAVAILABLE', message: 'CATALOG_UNAVAILABLE' })
   const result = await consumerApi.products.list({ page: 1, page_size: 6 })
@@ -331,6 +371,46 @@ test('token can be cleared explicitly on logout', () => {
   storedToken = TOKEN
   clearConsumerToken()
   assert.equal(getConsumerToken(), '')
+})
+
+test('H5 refresh still reads the consumer token when uni storage is empty', () => {
+  const previousUni = globalThis.uni
+  const previousLocal = globalThis.localStorage
+  const previousSession = globalThis.sessionStorage
+  const local = new Map()
+  const session = new Map([['consumer_app_session_token', TOKEN]])
+  globalThis.uni = {
+    getStorageSync: () => '',
+    setStorageSync: () => {},
+    removeStorageSync: () => {},
+  }
+  globalThis.localStorage = {
+    getItem: key => local.get(key) || null,
+    setItem: (key, value) => local.set(key, value),
+    removeItem: key => local.delete(key),
+  }
+  globalThis.sessionStorage = {
+    getItem: key => session.get(key) || null,
+    setItem: (key, value) => session.set(key, value),
+    removeItem: key => session.delete(key),
+  }
+  try {
+    assert.equal(getConsumerToken(), TOKEN)
+    setConsumerToken(TOKEN)
+    assert.equal(local.get('consumer_app_session_token'), TOKEN)
+    assert.equal(session.get('consumer_app_session_token'), TOKEN)
+    clearConsumerToken()
+    assert.equal(getConsumerToken(), '')
+    assert.equal(local.has('consumer_app_session_token'), false)
+    assert.equal(session.has('consumer_app_session_token'), false)
+  } finally {
+    if (previousUni === undefined) delete globalThis.uni
+    else globalThis.uni = previousUni
+    if (previousLocal === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previousLocal
+    if (previousSession === undefined) delete globalThis.sessionStorage
+    else globalThis.sessionStorage = previousSession
+  }
 })
 
 test('H5 falls back to fetch when UniApp exposes no request function', async () => {
@@ -670,6 +750,15 @@ test('C-05 new read/write clients use contract paths without extra bodies', asyn
   assert.equal(lastRequest.data, undefined)
 })
 
+test('homepage banners are read from the public consumer list', async () => {
+  storedToken = ''
+  setResponse(200, { data: { query_ok: true, items: [{ id: '1', title: '价值消费 让生活更有价值', image_url: '/api/app/v1/home-banners/1/image' }] } })
+  const result = await consumerApi.homeBanners.list()
+  assert.equal(lastRequest.url, '/api/app/v1/home-banners')
+  assert.equal(lastRequest.header.Authorization, undefined)
+  assert.equal(result.items[0].id, '1')
+})
+
 test('cart list and search clients send contract paths and bearer when present', async () => {
   storedToken = TOKEN
   setResponse(200, { data: { items: [], total: '0', page: 1, page_size: 20 } })
@@ -681,4 +770,29 @@ test('cart list and search clients send contract paths and bearer when present',
   await consumerApi.search({ keyword: 'CI', page: 1, page_size: 10 })
   assert.equal(lastRequest.url, '/api/app/v1/search?keyword=CI&page=1&page_size=10')
   assert.equal(lastRequest.header.Authorization, undefined)
+})
+
+
+test('real order search sends keyword status and pagination', async () => {
+  storedToken = TOKEN
+  setResponse(200, {
+    data: { items: [], page: 2, total: 0, truncated: false },
+  })
+
+  await consumerApi.orders.list({
+    page: 2,
+    page_size: 20,
+    status: 'pending_shipment',
+    keyword: '钢笔 & 耳机',
+  })
+
+  const url = new URL(lastRequest.url, 'http://localhost')
+
+  assert.equal(url.pathname, '/api/app/v1/orders')
+  assert.equal(url.searchParams.get('page'), '2')
+  assert.equal(url.searchParams.get('page_size'), '20')
+  assert.equal(url.searchParams.get('status'), 'pending_shipment')
+  assert.equal(url.searchParams.get('keyword'), '钢笔 & 耳机')
+  assert.equal(lastRequest.header.Authorization, `Bearer ${TOKEN}`)
+  assert.equal(url.searchParams.has('reset'), false)
 })

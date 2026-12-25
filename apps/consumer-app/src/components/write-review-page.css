@@ -191,6 +191,26 @@
   display: block;
 }
 
+.wr-review-text {
+  display: block;
+  font-size: calc(var(--or) * 30);
+  line-height: 1.5;
+  color: #222222;
+  overflow-wrap: anywhere;
+}
+
+.wr-review-meta {
+  margin-top: calc(var(--or) * 20);
+}
+
+.wr-review-meta-row {
+  display: block;
+  margin-top: calc(var(--or) * 8);
+  font-size: calc(var(--or) * 26);
+  line-height: 1.4;
+  color: #595959;
+}
+
 .wr-section-label {
   display: block;
   margin-bottom: calc(var(--or) * 16);

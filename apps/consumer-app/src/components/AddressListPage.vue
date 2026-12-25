@@ -169,10 +169,27 @@
       </HomeButton>
     </view>
     </template>
-  </AppPageLayout>
+  
+<ConsumerConfirmDialog
+ :options="consumerConfirmOptions"
+ @choose="chooseConsumerConfirm"
+/>
+</AppPageLayout>
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
+import ConsumerConfirmDialog from './ConsumerConfirmDialog.vue'
+import {useConsumerConfirm} from '../utils/use-consumer-confirm.js'
+
+const {
+ options: consumerConfirmOptions,
+ show: showConsumerConfirm,
+ choose: chooseConsumerConfirm
+}=useConsumerConfirm()
+
+
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -269,7 +286,7 @@ function mapApiError(err) {
   if (err?.status === 404 || err?.code === 'HTTP_404' || err?.code === 'NOT_FOUND') {
     return {
       title: '地址接口尚未开放',
-      description: err?.message || '生产环境可能尚未发布该接口；隔离联调需配置 CONSUMER_API_ORIGIN',
+      description: err?.message || '这项服务暂未开放，请稍后重试',
       retryable: true,
     }
   }
@@ -313,7 +330,7 @@ function goAccount() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 function editQuery() {
@@ -432,7 +449,7 @@ async function makeDefault(item) {
 
 async function archiveAddress(item) {
   const confirmed = await new Promise((resolve) => {
-    uni.showModal({
+    showConsumerConfirm({
       title: '删除地址',
       content: `确认删除「${item.recipient_name || '该地址'}」？`,
       confirmText: '删除',

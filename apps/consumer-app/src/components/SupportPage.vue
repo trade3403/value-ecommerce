@@ -1,5 +1,5 @@
 <template>
-  <AppPageLayout class="su-page" :show-tab-bar="false">
+  <AppPageLayout class="su-page" :show-tab-bar="false" adapt-keyboard>
     <template #nav>
     <view class="su-chrome">
       <AppNavBar
@@ -8,21 +8,21 @@
         :back-icon="assetUrl('static/support/back.svg')"
         @back="back"
       />
-
-      <view class="su-banner">
-        <view class="su-banner-copy">
-          <text class="su-banner-title">客服中心</text>
-          <text class="su-banner-sub">为您提供服务支持</text>
-        </view>
-        <image
-          class="su-art"
-          :src="assetUrl('static/support/support-illustration.svg')"
-          mode="aspectFit"
-          aria-hidden="true"
-        />
-      </view>
     </view>
     </template>
+
+    <view class="su-banner">
+      <view class="su-banner-copy">
+        <text class="su-banner-title">客服中心</text>
+        <text class="su-banner-sub">为您提供服务支持</text>
+      </view>
+      <image
+        class="su-art"
+        :src="assetUrl('static/support/support-illustration.svg')"
+        mode="aspectFit"
+        aria-hidden="true"
+      />
+    </view>
 
     <view class="su-main">
         <HomeButton
@@ -50,15 +50,17 @@
         </HomeButton>
 
         <view v-if="useRealTickets" class="su-ticket-block">
-          <text class="su-ticket-heading">提交工单</text>
-          <input class="su-input" :value="ticketForm.order_public_id" placeholder="订单号（public_id）" @input="e => ticketForm.order_public_id = e.detail.value.trim()" />
-          <input class="su-input" :value="ticketForm.subject" placeholder="主题（必填）" @input="e => ticketForm.subject = e.detail.value" />
-          <input class="su-input" :value="ticketForm.category_code" placeholder="分类码（如 order_issue）" @input="e => ticketForm.category_code = e.detail.value.trim()" />
-          <HomeButton class="su-card su-ticket-card" :disabled="ticketSubmitting" @click="createTicket">
-            <text class="su-title">{{ ticketSubmitting ? '提交中…' : '创建客服工单' }}</text>
-            <text class="su-sub">需关联本人订单；幂等键自动生成</text>
-          </HomeButton>
-          <text v-if="ticketFormError" class="su-ticket-meta">{{ ticketFormError }}</text>
+          <text class="su-ticket-heading">提交客服工单</text>
+          <view class="su-form">
+            <input class="su-input" :value="ticketForm.subject" placeholder="主题（必填）" placeholder-class="su-placeholder" aria-label="工单主题" @input="e => ticketForm.subject = e.detail.value" />
+            <textarea class="su-textarea" :value="ticketForm.body_text" placeholder="问题说明" placeholder-class="su-placeholder" aria-label="问题说明" maxlength="500" @input="e => ticketForm.body_text = e.detail.value" />
+            <input class="su-input" :value="ticketForm.order_public_id" placeholder="关联订单号（可选）" placeholder-class="su-placeholder" aria-label="关联订单号" @input="e => ticketForm.order_public_id = e.detail.value.trim()" />
+            <HomeButton class="su-submit" :disabled="ticketSubmitting" @click="createTicket">
+              {{ ticketSubmitting ? '提交中…' : '提交工单' }}
+            </HomeButton>
+            <text class="su-form-hint">站内工单，客服在后台处理，不依赖第三方在线客服。</text>
+          </view>
+          <text v-if="ticketFormError" class="su-ticket-meta is-error">{{ ticketFormError }}</text>
 
           <text class="su-ticket-heading">我的工单</text>
           <text v-if="ticketError" class="su-ticket-meta">{{ ticketError }}</text>
@@ -67,12 +69,12 @@
           <HomeButton
             v-for="ticket in tickets"
             :key="ticket.public_id || ticket.ticket_id"
-            class="su-card su-ticket-card"
+            class="su-card su-ticket-row"
             @click="openTicket(ticket)"
           >
-            <view class="su-copy" style="margin-left: 0">
+            <view class="su-copy su-copy-flush">
               <text class="su-title">{{ ticket.subject || '工单' }}</text>
-              <text class="su-sub">状态 {{ ticket.state || '—' }} · {{ ticket.category_code || '—' }}</text>
+              <text class="su-sub">状态 {{ supportStateLabel(ticket.state) }} · {{ supportCategoryLabel(ticket.category_code) }}</text>
             </view>
             <image
               class="su-chevron"
@@ -81,6 +83,17 @@
               aria-hidden="true"
             />
           </HomeButton>
+          <view v-if="activeTicket" class="su-form su-ticket-detail">
+            <text class="su-ticket-heading">工单详情</text>
+            <text class="su-detail-title">{{ activeTicket.subject }}</text>
+            <text class="su-ticket-meta">{{ supportStateLabel(activeTicket.state) }}</text>
+            <text class="su-detail-body">{{ activeTicket.body_text || '无补充说明' }}</text>
+            <text v-for="post in activeTicket.posts || []" :key="post.message_key" class="su-ticket-meta">{{ post.created_at }} · {{ post.body_text }}</text>
+            <textarea class="su-textarea" :value="followup" placeholder="继续补充说明" placeholder-class="su-placeholder" aria-label="工单补充说明" maxlength="500" @input="e => followup = e.detail.value" />
+            <HomeButton class="su-submit" :disabled="followupSubmitting" @click="sendFollowup">
+              {{ followupSubmitting ? '发送中…' : '发送补充' }}
+            </HomeButton>
+          </view>
         </view>
 
         <text class="su-demo-note">{{ footerNote }}</text>
@@ -89,6 +102,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, onMounted, ref } from 'vue'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
@@ -97,6 +112,7 @@ import { getConsumerToken } from '../api/client.js'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { supportCategoryLabel, supportStateLabel } from '../utils/display-labels.js'
 import { openTabPage } from '../utils/tab.js'
 
 /**
@@ -112,17 +128,21 @@ const ticketFormError = ref('')
 const ticketForm = ref({
   order_public_id: '',
   subject: '',
-  category_code: 'order_issue',
+  body_text: '',
+  category_code: 'general',
 })
+const activeTicket = ref(null)
+const followup = ref('')
+const followupSubmitting = ref(false)
 
 const supportItems = computed(() => [
   {
     id: 'online',
     title: '在线客服',
-    subtitle: useRealTickets.value ? '进入会话列表' : '演示会话入口',
+    subtitle: '提交站内工单，由平台处理',
     icon: 'static/support/headset.svg',
     available: true,
-    path: '/pages/message-chats/index',
+    path: '',
     message: '',
   },
   {
@@ -156,8 +176,8 @@ const supportItems = computed(() => [
 
 const footerNote = computed(() => (
   useRealTickets.value
-    ? '工单状态以服务端为准；客服回复记录在工单详情中查看，不伪造即时在线。'
-    : '在线会话为演示入口，不代表正式客服在线；正式渠道接入前不承诺即时回复。'
+    ? '客服以站内工单和常见问题提供支持；处理结果在工单详情查看。'
+    : '请登录后提交工单；常见问题可先自行查阅。'
 ))
 
 async function loadTickets() {
@@ -165,7 +185,7 @@ async function loadTickets() {
   ticketLoading.value = true
   ticketError.value = ''
   try {
-    const data = await consumerApi.support.listTickets({ page: 1, page_size: 20 })
+    const data = await consumerApi.support.listInquiries({ page: 1, page_size: 20 })
     tickets.value = Array.isArray(data?.items) ? data.items : []
   } catch (error) {
     const code = error?.code || error?.message || ''
@@ -188,25 +208,28 @@ async function createTicket() {
   if (!useRealTickets.value || ticketSubmitting.value) return
   const order = String(ticketForm.value.order_public_id || '').trim().toLowerCase()
   const subject = String(ticketForm.value.subject || '').trim()
-  const category = String(ticketForm.value.category_code || '').trim() || 'order_issue'
-  if (!order || !subject) {
-    ticketFormError.value = '请填写订单号与主题'
+  const bodyText = String(ticketForm.value.body_text || '').trim()
+  const category = String(ticketForm.value.category_code || '').trim() || 'general'
+  if (!subject) {
+    ticketFormError.value = '请填写主题'
     return
   }
   ticketSubmitting.value = true
   ticketFormError.value = ''
   try {
-    const data = await consumerApi.support.createTicket({
-      order_public_id: order,
-      ticket_key: `ui-${Date.now()}`,
+    const data = await consumerApi.support.createInquiry({
+      inquiry_key: `ui_${Date.now().toString(36)}`,
       category_code: category,
       subject,
+      body_text: bodyText,
+      order_public_id: order || undefined,
     })
-    uni.showToast({
+    showConsumerToast({
       title: data?.replayed ? '工单已存在（幂等）' : '工单已提交',
       icon: 'none',
     })
     ticketForm.value.subject = ''
+    ticketForm.value.body_text = ''
     await loadTickets()
   } catch (error) {
     ticketFormError.value = error?.message || error?.code || '提交失败'
@@ -218,29 +241,42 @@ async function createTicket() {
 async function openTicket(ticket) {
   if (!ticket?.public_id) return
   try {
-    const [detail, posts] = await Promise.all([
-      consumerApi.support.ticketDetail(ticket.public_id),
-      consumerApi.support.ticketPosts(ticket.public_id),
-    ])
-    const replyCount = Array.isArray(posts?.items) ? posts.items.length : 0
-    uni.showModal({
-      title: detail?.subject || ticket.subject || '工单详情',
-      content: `状态：${detail?.state || ticket.state || '—'}\n分类：${detail?.category_code || ticket.category_code || '—'}\n处理记录：${replyCount} 条`,
-      showCancel: false,
-    })
+    activeTicket.value = await consumerApi.support.inquiryDetail(ticket.public_id)
   } catch {
-    uni.showToast({ title: '工单详情暂不可用', icon: 'none' })
+    showConsumerToast({ title: '工单详情暂不可用', icon: 'none' })
+  }
+}
+
+async function sendFollowup() {
+  const text = String(followup.value || '').trim()
+  if (!activeTicket.value?.public_id || !text || followupSubmitting.value) return
+  followupSubmitting.value = true
+  try {
+    activeTicket.value = await consumerApi.support.inquiryPost(activeTicket.value.public_id, {
+      message_key: `ui_${Date.now().toString(36)}`,
+      body_text: text,
+    })
+    followup.value = ''
+    await loadTickets()
+  } catch (error) {
+    showConsumerToast({ title: error?.message || '补充失败', icon: 'none' })
+  } finally {
+    followupSubmitting.value = false
   }
 }
 
 function openItem(item) {
+  if (item?.id === 'online') {
+    showConsumerToast({ title: '请在下方提交工单', icon: 'none' })
+    return
+  }
   if (!item?.available || !item?.path) {
-    uni.showToast({ title: item?.message || '服务渠道待接入', icon: 'none' })
+    showConsumerToast({ title: item?.message || '请使用工单或常见问题', icon: 'none' })
     return
   }
   uni.navigateTo({
     url: item.path,
-    fail: () => uni.showToast({ title: item.message || '入口尚未接通', icon: 'none' }),
+    fail: () => showConsumerToast({ title: item.message || '入口尚未接通', icon: 'none' }),
   })
 }
 

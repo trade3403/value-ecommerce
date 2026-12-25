@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace app\consumer;
 
+require_once __DIR__ . '/ConsumerCapability.php';
+
 use app\ConsumerCart;
 use think\Request;
 use think\Response;
@@ -35,8 +37,8 @@ final class ConsumerRealCartController
     }
     public static function handle(Request $r,string $action): Response
     {
-        if(getenv('CONSUMER_CART_ENABLED')!=='1') return self::error('CAPABILITY_DISABLED',503);
-        if(in_array($action,['checkout-preview','checkout-confirmation'],true) && getenv('CONSUMER_CHECKOUT_PREVIEW_ENABLED')!=='1') return self::error('CAPABILITY_DISABLED',503);
+        if(!ConsumerCapability::enabledUnlessOff('CONSUMER_CART_ENABLED')) return self::error('CAPABILITY_DISABLED',503);
+        if(in_array($action,['checkout-preview','checkout-confirmation'],true) && !ConsumerCapability::enabledUnlessOff('CONSUMER_CHECKOUT_PREVIEW_ENABLED')) return self::error('CAPABILITY_DISABLED',503);
         $context=ConsumerAuthService::consumerContext($r);
         if($context instanceof Response) return $context;
         $db=$context['db'];

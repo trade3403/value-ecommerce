@@ -2,7 +2,7 @@
   <AppPageLayout class="sec-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="账户与安全"
+        :title="pageTitle"
         :back-icon="icon('back')"
         manual-back
         @back="goBack"
@@ -20,10 +20,15 @@
         action-label="重新加载"
         @action="reload"
       />
-      <template v-else-if="item">
-        <view class="sec-card">
+      <template v-else-if="item || props.mode !== 'center'">
+        <template v-if="props.mode === 'center'">
+        <view
+          v-for="(group, groupIndex) in rowGroups"
+          :key="groupIndex"
+          class="sec-card sec-nav-group"
+        >
           <HomeButton
-            v-for="row in rows"
+            v-for="row in group"
             :key="row.id"
             class="sec-row"
             @click="openRow(row)"
@@ -39,11 +44,11 @@
           </HomeButton>
         </view>
         <text v-if="previewNote" class="sec-note">{{ previewNote }}</text>
+        </template>
 
         <!-- C08-1：本人会话历史（仅 state/时间；无设备/IP/强制退出） -->
-        <view class="sec-section">
-          <text class="sec-section-title">登录会话</text>
-          <text class="sec-section-hint">仅展示本人会话状态与时间，不含设备型号、登录地点或当前设备标识</text>
+        <view v-if="props.mode === 'sessions'" class="sec-section sec-record-section">
+          <text class="sec-section-hint">查看本人账号的登录会话及有效状态</text>
 
           <AppListState
             v-if="sessionsLoading && !sessionItems.length"
@@ -62,7 +67,7 @@
           <AppListState
             v-else-if="sessionsEmpty"
             kind="empty"
-            title="暂无会话记录"
+            title="暂无登录记录"
             description="登录后将在此显示本人会话状态"
             :icon-src="icon('shield')"
           />
@@ -97,13 +102,12 @@
               @next="goSessionsNext"
             />
           </template>
-          <text class="sec-note">暂不支持指定会话强制退出；不展示设备或地理位置。</text>
+          <text class="sec-note">仅展示登录状态与时间</text>
         </view>
 
         <!-- C08-2：本人账户安全事件（仅种类/结果/渠道/时间；非完整登录审计） -->
-        <view class="sec-section">
-          <text class="sec-section-title">安全记录</text>
-          <text class="sec-section-hint">仅展示已落库的安全事件种类、结果、渠道与时间；不是完整登录审计，不含设备、地点或内部原因码</text>
+        <view v-if="props.mode === 'events'" class="sec-section sec-record-section">
+          <text class="sec-section-hint">查看已记录的账号安全操作</text>
 
           <AppListState
             v-if="eventsLoading && !eventItems.length"
@@ -123,7 +127,7 @@
             v-else-if="eventsEmpty"
             kind="empty"
             title="暂无安全记录"
-            description="已记录的安全事件将显示在这里"
+            description="账号安全操作记录将在这里显示"
             :icon-src="icon('shield')"
           />
           <template v-else>
@@ -162,6 +166,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -172,38 +178,31 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { classifyApiError } from '../utils/global-state.js'
-import { formatDisplayTime } from '../utils/display-labels.js'
+import {
+  formatDisplayTime,
+  securityChannelLabel,
+  securityEventLabel,
+  securityOutcomeLabel,
+} from '../utils/display-labels.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 
-const SESSIONS_PAGE_SIZE = 20
-const EVENTS_PAGE_SIZE = 20
+const props = defineProps({
+  mode: { type: String, default: 'center' },
+})
+
+const pageTitle = computed(() => ({
+  center: '账户与安全',
+  sessions: '登录记录',
+  events: '安全记录',
+})[props.mode] || '账户与安全')
+
+const SESSIONS_PAGE_SIZE = 10
+const EVENTS_PAGE_SIZE = 10
 const STATE_LABELS = {
   active: '有效会话',
   expired: '已过期',
   revoked: '已撤销',
 }
-/** 仅映射已知 event_kind；未知值原样展示，不编造业务含义 */
-const EVENT_KIND_LABELS = {
-  login: '登录',
-  logout: '退出登录',
-  register: '注册',
-  password_change: '修改密码',
-  password_reset: '重置密码',
-  session_revoke: '会话撤销',
-}
-const CHANNEL_LABELS = {
-  password: '密码登录',
-  app: 'APP',
-  h5: 'H5',
-  sms: '短信验证码',
-  wechat: '微信',
-}
-const OUTCOME_LABELS = {
-  success: '成功',
-  failure: '失败',
-  observed: '已记录',
-}
-
 const bootLoading = ref(true)
 const payload = ref(null)
 const forceQueryFailed = ref(false)
@@ -284,13 +283,38 @@ const rows = computed(() => {
       id: 'delete',
       icon: 'info',
       label: item.value.delete_account?.label || '账号注销',
-      status_label: item.value.delete_account?.status_label || '待确认',
-      status_tone: item.value.delete_account?.status_tone || 'blocked',
-      path: item.value.delete_account?.path,
-      available: item.value.delete_account?.available !== false,
+      status_label: '注销当前账号',
+      status_tone: 'normal',
+      path: '/pages/delete-account/index',
+      available: true,
     },
   ]
 })
+
+const rowGroups = computed(() => [
+  rows.value.filter(row => row.id !== 'delete'),
+  [
+    {
+      id: 'sessions',
+      icon: 'shield',
+      label: '登录记录',
+      status_label: '查看账号登录会话',
+      status_tone: 'normal',
+      path: '/pages/login-records/index',
+      available: true,
+    },
+    {
+      id: 'events',
+      icon: 'shield',
+      label: '安全记录',
+      status_label: '查看账号安全操作',
+      status_tone: 'normal',
+      path: '/pages/security-records/index',
+      available: true,
+    },
+  ],
+  rows.value.filter(row => row.id === 'delete'),
+])
 
 function icon(name) {
   return assetUrl(`static/security/${String(name || 'back').replace(/[^a-z0-9_-]/gi, '') || 'back'}.svg`)
@@ -302,19 +326,15 @@ function stateLabel(state) {
 }
 
 function eventKindLabel(kind) {
-  const key = String(kind || '')
-  return EVENT_KIND_LABELS[key] || key || '—'
+  return securityEventLabel(kind)
 }
 
 function outcomeLabel(outcome) {
-  const key = String(outcome || '')
-  return OUTCOME_LABELS[key] || key || '—'
+  return securityOutcomeLabel(outcome)
 }
 
 function channelLabel(channel) {
-  if (channel == null || channel === '') return '未记录'
-  const key = String(channel).trim().toLowerCase()
-  return CHANNEL_LABELS[key] || String(channel)
+  return securityChannelLabel(channel)
 }
 
 function sessionKey(session, index) {
@@ -370,7 +390,7 @@ function mapSessionsError(err) {
   if (err?.status === 404 || err?.code === 'HTTP_404' || err?.code === 'NOT_FOUND') {
     return {
       title: '会话接口尚未开放',
-      description: err?.message || '生产环境可能尚未发布该接口；隔离联调需配置 CONSUMER_API_ORIGIN',
+      description: err?.message || '这项服务暂未开放，请稍后重试',
       retryable: true,
     }
   }
@@ -400,7 +420,7 @@ function mapEventsError(err) {
   if (err?.status === 404 || err?.code === 'HTTP_404' || err?.code === 'NOT_FOUND') {
     return {
       title: '安全记录接口尚未开放',
-      description: err?.message || '生产环境可能尚未发布该接口；隔离联调需配置 CONSUMER_API_ORIGIN',
+      description: err?.message || '这项服务暂未开放，请稍后重试',
       retryable: true,
     }
   }
@@ -530,20 +550,66 @@ function goEventsNext() {
 }
 
 async function reload() {
+  if (props.mode === 'sessions') {
+    bootLoading.value = false
+    return fetchSessions(1)
+  }
+
+  if (props.mode === 'events') {
+    bootLoading.value = false
+    return fetchEvents(1)
+  }
+
   bootLoading.value = true
   try {
     if (hasRealConsumerApi()) {
+      let phoneMeta = null
+
+      try {
+        phoneMeta = await consumerApi.accountSecurity.changePhoneMeta()
+      } catch {
+        phoneMeta = null
+      }
+
+      let passwordAvailable = false
+      try {
+        const meta = await consumerApi.accountSecurity.changePasswordMeta()
+        passwordAvailable = meta?.query_ok === true
+          && meta?.writes_enabled === true
+      } catch {
+        passwordAvailable = false
+      }
+
       payload.value = {
         query_ok: true,
         preview: false,
         item: {
-          password: { label: '登录密码', status_label: '契约未交付', status_tone: 'unknown', available: false },
-          phone: { label: '绑定手机号', status_label: '契约未交付', status_tone: 'unknown', available: false },
-          delete_account: { label: '账号注销', status_label: '契约未交付', status_tone: 'blocked', available: false },
+          password: {
+            label: '登录密码',
+            status_label: passwordAvailable ? '修改密码' : '服务暂不可用',
+            status_tone: passwordAvailable ? 'normal' : 'unknown',
+            available: passwordAvailable,
+            path: '/pages/change-password/index',
+          },
+          phone: {
+            label: phoneMeta?.bound === true
+              ? '更换手机号' : '绑定手机号',
+            status_label: phoneMeta?.query_ok !== true
+              ? '服务暂不可用'
+              : phoneMeta?.bound === true
+                ? (phoneMeta.masked_phone || '已绑定')
+                : phoneMeta?.writes_enabled === true
+                  ? '未绑定' : '短信服务未启用',
+            status_tone: phoneMeta?.query_ok === true
+              ? 'normal' : 'unknown',
+            available: phoneMeta?.query_ok === true,
+            path: '/pages/change-phone/index',
+          },
+          delete_account: { label: '账号注销', status_label: '注销当前账号', status_tone: 'normal', available: true, path: '/pages/delete-account/index' },
         },
       }
       syncDebug()
-      await Promise.all([fetchSessions(1), fetchEvents(1)])
+      // History is loaded on its own page.
       return
     }
     const data = await consumerApi.accountSecurity.center({
@@ -553,7 +619,7 @@ async function reload() {
     payload.value = data
     syncDebug()
     if (data?.query_ok === true && data?.item) {
-      await Promise.all([fetchSessions(1), fetchEvents(1)])
+      // History is loaded on its own page.
     } else {
       sessionItems.value = []
       sessionsTotal.value = 0
@@ -595,12 +661,16 @@ function openRow(row) {
 
 function goBack() {
   uni.navigateBack({
-    fail: () => uni.redirectTo({ url: '/pages/settings/index' }),
+    fail: () => uni.redirectTo({
+      url: props.mode === 'center'
+        ? '/pages/settings/index'
+        : '/pages/security/index',
+    }),
   })
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 
 onLoad((query) => {
@@ -611,7 +681,7 @@ onLoad((query) => {
 })
 
 onShow(() => {
-  if (!bootLoading.value && payload.value) reload()
+  if (props.mode === 'center' && !bootLoading.value && payload.value) reload()
 })
 </script>
 

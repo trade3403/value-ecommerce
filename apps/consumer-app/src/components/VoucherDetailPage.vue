@@ -2,7 +2,7 @@
   <AppPageLayout class="vd-page" :show-tab-bar="false">
     <template #nav>
       <AppNavBar
-        title="代金券详情"
+        title="消费券详情"
         manual-back
         :back-icon="assetUrl('static/voucher-detail/back.svg')"
         @back="back"
@@ -12,7 +12,7 @@
     <view class="vd-body">
       <view class="vd-top">
         <view class="vd-hero">
-            <view v-if="loading" class="vd-coupon is-loading">正在读取代金券…</view>
+            <view v-if="loading" class="vd-coupon is-loading">正在读取消费券…</view>
             <view v-else-if="error" class="vd-coupon is-loading">
               <text>{{ error }}</text>
               <HomeButton class="vd-retry" @click="loadDetail">重试</HomeButton>
@@ -20,7 +20,7 @@
             <view v-else class="vd-coupon" :class="{ 'is-muted': isMuted }">
               <view class="vd-amount">
                 <view class="vd-amount-value">
-                  <text class="vd-currency">¥</text>
+                  <text v-if="!unitRecord" class="vd-currency">¥</text>
                   <text class="vd-number">{{ displayAmount }}</text>
                 </view>
                 <text class="vd-amount-label">{{ amountLabel }}</text>
@@ -93,6 +93,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
@@ -100,6 +102,8 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { mapVoucherIntentDetail } from '../utils/display-labels.js'
 
 const voucherId = ref('')
 const loading = ref(false)
@@ -107,8 +111,8 @@ const error = ref('')
 const record = ref(null)
 
 const displayAmount = computed(() => record.value?.display_amount || record.value?.amount || '—')
-const amountLabel = computed(() => record.value?.amount_label || '代金券')
-const title = computed(() => record.value?.title || '代金券')
+const amountLabel = computed(() => record.value?.amount_label || '消费券')
+const title = computed(() => record.value?.title || '消费券')
 const conditionLabel = computed(() => record.value?.condition_label || '使用条件待确认')
 const scope = computed(() => record.value?.scope || null)
 const validity = computed(() => record.value?.validity || null)
@@ -126,8 +130,9 @@ const actionLabel = computed(() => action.value?.label || '立即使用')
 const canUse = computed(() => action.value?.can_use === true)
 const isMuted = computed(() => {
   const status = record.value?.status
-  return status === 'used' || status === 'expired'
+  return status === 'used' || status === 'expired' || status === 'draft'
 })
+const unitRecord = computed(() => record.value?.unit_record === true || record.value?.amount_label === '消费券' || record.value?.amount_label === '单位')
 
 onLoad((query) => {
   voucherId.value = query?.id == null ? '' : String(query.id)
@@ -139,26 +144,54 @@ onShow(() => {
 
 async function loadDetail() {
   if (!voucherId.value) {
-    error.value = '缺少代金券标识。'
+    error.value = '缺少消费券标识。'
     record.value = null
     return
   }
   loading.value = true
   error.value = ''
   try {
+    if (hasRealConsumerApi()) {
+      record.value = await loadIntentDetail(voucherId.value)
+      return
+    }
     const data = await consumerApi.vouchers.detail(voucherId.value)
     if (!data || typeof data !== 'object') {
-      throw new Error('代金券详情响应格式无法识别。')
+      throw new Error('消费券详情响应格式无法识别。')
     }
     record.value = data
   } catch (err) {
     record.value = null
     error.value = err?.status === 404
-      ? '未找到该代金券。'
-      : (err?.message || '暂时无法读取代金券详情。')
+      ? '未找到该消费券。'
+      : (err?.message || '暂时无法读取消费券详情。')
   } finally {
     loading.value = false
   }
+}
+
+async function loadIntentDetail(id) {
+  let page = 1
+  while (page <= 20) {
+    const data = await consumerApi.vouchers.intents({
+      page,
+      page_size: 50,
+      sort: 'newest',
+    })
+    const items = Array.isArray(data?.items) ? data.items : []
+    const row = items.find((item) => String(item?.id) === String(id))
+    if (row) {
+      const mapped = mapVoucherIntentDetail(row)
+      if (!mapped) throw new Error('消费券详情响应格式无法识别。')
+      return mapped
+    }
+    const total = Number(data?.total) || 0
+    if (!items.length || page * 50 >= total) break
+    page += 1
+  }
+  const err = new Error('未找到该消费券。')
+  err.status = 404
+  throw err
 }
 
 function ruleIcon(name) {
@@ -202,7 +235,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

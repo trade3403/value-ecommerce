@@ -165,9 +165,15 @@ final class ConsumerAddressService
 
     private static function selectDefault(PDO $db, string $userId, string $addressId): void
     {
-        $db->prepare('DELETE FROM user_address_defaults WHERE user_id=CAST(? AS UNSIGNED)')->execute([$userId]);
-        $db->prepare('INSERT INTO user_address_defaults (user_id,address_id) VALUES (CAST(? AS UNSIGNED),CAST(? AS UNSIGNED))')
-            ->execute([$userId, $addressId]);
+        $current = $db->prepare('SELECT CAST(address_id AS CHAR) FROM user_address_defaults WHERE user_id=CAST(? AS UNSIGNED) FOR UPDATE');
+        $current->execute([$userId]);
+        if ($current->fetchColumn() === false) {
+            $db->prepare('INSERT INTO user_address_defaults (user_id,address_id) VALUES (CAST(? AS UNSIGNED),CAST(? AS UNSIGNED))')
+                ->execute([$userId, $addressId]);
+            return;
+        }
+        $db->prepare('UPDATE user_address_defaults SET address_id=CAST(? AS UNSIGNED) WHERE user_id=CAST(? AS UNSIGNED)')
+            ->execute([$addressId, $userId]);
     }
 
     public static function listing(Request $request): Response

@@ -42,13 +42,16 @@ foreach (['status','review_status','merchant_id','role','inventory','cost_price'
 foreach ([12.5,12,'12','12.5','12.500','1e2','-0.01','+1.00','01.00','1000000000000.00',' 1.00','1.00 ',null] as $value) {
     $bad=$base; $bad['skus'][0]['price']=$value; reject($bad);
 }
-foreach (['0','01','-1','18446744073709551616',101,[],null] as $value) {
+foreach (['0','01','-1','18446744073709551616',101,[]] as $value) {
     $bad=$base; $bad['category_id']=$value; reject($bad);
 }
+$optional=$base; unset($optional['category_id']); check(parse($optional)['category_id']===null);
+$optional=$base; $optional['category_id']=null; check(parse($optional)['category_id']===null);
+$optional=$base; $optional['category_id']=''; check(parse($optional)['category_id']===null);
 foreach (['',str_repeat('字',201),'   ','<script>','bad'."\0",' 商品'] as $name) {
     $bad=$base; $bad['name']=$name; reject($bad);
 }
-foreach (['merchant_public_id','category_id','platform_category_id','name','idempotency_key','skus'] as $key) {
+foreach (['merchant_public_id','platform_category_id','name','idempotency_key','skus'] as $key) {
     $bad=$base; unset($bad[$key]); reject($bad);
 }
 foreach (['status','cost_price','inventory','merchant_id','image_key'] as $key) {
@@ -154,4 +157,13 @@ check(parse($base+['media'=>$next])['media']===$next);
 foreach (['catalog-images/../x.png','catalog-images/'.str_repeat('a',31).'.png','catalog-images/'.str_repeat('A',32).'.png','catalog-images/'.str_repeat('a',32).'.svg','catalog-images/'.str_repeat('a',32).'.jpg?x=1'] as $key) {
     $bad=$media;$bad['cover_key']=$key;reject($base+['media'=>$bad]);
 }
+check(!array_key_exists('shipping_mode',parse($base))&&!array_key_exists('free_shipping',parse($base)));
+$ship=parse($base+['shipping_mode'=>'express','free_shipping'=>1]);
+check($ship['shipping_mode']==='express'&&$ship['free_shipping']===1);
+$ship=parse($base+['shipping_mode'=>'pickup','free_shipping'=>'0']);
+check($ship['shipping_mode']==='pickup'&&$ship['free_shipping']===0);
+$ship=parse($base+['shipping_mode'=>null,'free_shipping'=>null]);
+check($ship['shipping_mode']===null&&$ship['free_shipping']===null);
+foreach (['draft','Express','self',''] as $value) { if ($value==='') continue; reject($base+['shipping_mode'=>$value]); }
+foreach ([2,'2',true,'yes'] as $value) reject($base+['free_shipping'=>$value]);
 echo "Catalog draft input: $count assertions passed (validation only)\n";

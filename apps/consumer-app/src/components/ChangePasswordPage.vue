@@ -50,6 +50,8 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, onUnmounted, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
@@ -133,7 +135,7 @@ async function submit() {
 function goBack() {
   uni.navigateBack({ fail: () => uni.redirectTo({ url: '/pages/security/index' }) })
 }
-function toast(title) { uni.showToast({ title, icon: 'none' }) }
+function toast(title) { showConsumerToast({ title, icon: 'none' }) }
 
 onLoad((query) => {
   try { if (typeof uni.hideTabBar === 'function') uni.hideTabBar({ animation: false }) } catch { /* */ }

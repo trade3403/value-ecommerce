@@ -1,8 +1,17 @@
-import { clearConsumerToken, consumerRequest, setConsumerToken } from './client.js'
+import { clearConsumerToken, consumerRequest, consumerUpload, setConsumerToken } from './client.js'
+import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
+import { adaptProductReviews } from '../utils/product-reviews-map.js'
 
 function queryString(values = {}) {
   const entries = Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')
   return entries.length ? `?${entries.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&')}` : ''
+}
+
+function realQuery(values = {}) {
+  if (!hasRealConsumerApi()) return values
+  const next = { ...values }
+  for (const key of ['empty', 'query_failed', 'unavailable', 'unauthorized', 'partial', 'long']) delete next[key]
+  return next
 }
 
 export const consumerApi = {
@@ -25,34 +34,48 @@ export const consumerApi = {
   products: {
     list: (params = {}) => consumerRequest(`/products${queryString(params)}`, { auth: false }),
     detail: id => consumerRequest(`/products/${encodeURIComponent(id)}`, { auth: false }),
-    reviews: (id, params = {}) => consumerRequest(
-      `/products/${encodeURIComponent(id)}/reviews${queryString(params)}`,
-      { auth: false },
-    ),
+    reviews: async (id, params = {}) => {
+      const query = hasRealConsumerApi()
+        ? { page: params.page, page_size: params.page_size }
+        : params
+      const data = await consumerRequest(
+        `/products/${encodeURIComponent(id)}/reviews${queryString(query)}`,
+        { auth: false },
+      )
+      return hasRealConsumerApi() ? adaptProductReviews(id, data) : data
+    },
   },
   search: (params = {}) => consumerRequest(`/search${queryString(params)}`, { auth: false }),
   categories: {
     list: (params = {}) => consumerRequest(`/categories${queryString(params)}`, { auth: false }),
   },
+  homeBanners: {
+    list: (params = {}) => consumerRequest(`/home-banners${queryString(realQuery(params))}`, { auth: false }),
+  },
   faqs: {
-    list: (params = {}) => consumerRequest(`/faqs${queryString(params)}`, { auth: false }),
+    list: (params = {}) => consumerRequest(`/faqs${queryString(realQuery(params))}`, { auth: false }),
     detail: (id, params = {}) => consumerRequest(
-      `/faqs/${encodeURIComponent(id)}${queryString(params)}`,
+      `/faqs/${encodeURIComponent(id)}${queryString(realQuery(params))}`,
       { auth: false },
     ),
   },
   feedback: {
-    meta: (params = {}) => consumerRequest(`/feedback/meta${queryString(params)}`, { auth: false }),
-    list: (params = {}) => consumerRequest(`/feedback${queryString(params)}`, { auth: false }),
+    meta: (params = {}) => consumerRequest(`/feedback/meta${queryString(realQuery(params))}`, { auth: false }),
+    list: (params = {}) => consumerRequest(`/feedback${queryString(realQuery(params))}`),
     detail: (id, params = {}) => consumerRequest(
-      `/feedback/${encodeURIComponent(id)}${queryString(params)}`,
-      { auth: false },
+      `/feedback/${encodeURIComponent(id)}${queryString(realQuery(params))}`,
     ),
-    submit: (data) => consumerRequest('/feedback', { method: 'POST', data, auth: false }),
+    submit: (data) => consumerRequest('/feedback', { method: 'POST', data }),
   },
   cart: {
-    get: (params = {}) => consumerRequest(`/cart${queryString(params)}`),
-    /** 绝对数量写入；CONSUMER_CART_ENABLED 默认关闭；不预占库存、不承诺成交价 */
+    get: (params = {}) => {
+      const query = {
+        page: params.page ?? 1,
+        page_size: params.page_size ?? 20,
+      }
+      return consumerRequest(`/cart${queryString(query)}`)
+    },
+    /** 绝对数量写入；CONSUMER_CART_ENABLED=0 时关闭；不预占库存、不承诺成交价 */
     putItem: (data) => consumerRequest('/cart/items', { method: 'POST', data }),
     updateItem: (id, data) => consumerRequest(`/cart/items/${encodeURIComponent(id)}`, { method: 'PATCH', data }),
     removeItem: (id) => consumerRequest(`/cart/items/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -133,6 +156,7 @@ export const consumerApi = {
   /** C20-1：本人已提交商家入驻申请只读列表（非 draft；不授予商家角色） */
   merchantOnboarding: {
     me: (params = {}) => consumerRequest(`/merchant-onboarding/me${queryString(params)}`),
+    apply: (data) => consumerRequest('/merchant-onboarding', { method: 'POST', data }),
   },
   food: {
     stores: (params = {}) => consumerRequest(`/food/stores${queryString(params)}`, { auth: false }),
@@ -141,6 +165,10 @@ export const consumerApi = {
     brand: (id, params = {}) => consumerRequest(
       `/food/brands/${encodeURIComponent(id)}${queryString(params)}`,
       { auth: false },
+    ),
+    order: (id, data = {}) => consumerRequest(
+      `/food/brands/${encodeURIComponent(id)}/order`,
+      { method: 'POST', data },
     ),
   },
   localLife: {
@@ -154,16 +182,26 @@ export const consumerApi = {
       `/local-life/services/${encodeURIComponent(id)}${queryString(params)}`,
       { auth: false },
     ),
+    book: (id, data = {}) => consumerRequest(
+      `/local-life/services/${encodeURIComponent(id)}/book`,
+      { method: 'POST', data },
+    ),
   },
   rewardVideos: {
-    records: (params = {}) => consumerRequest(`/reward-videos/records${queryString(params)}`, { auth: false }),
+    catalog: () => consumerRequest('/reward-videos/catalog'),
+    records: (params = {}) => consumerRequest(`/reward-videos/records${queryString(params)}`),
+    claim: (data) => consumerRequest('/reward-videos/claim', { method: 'POST', data }),
   },
   gifts: {
+    list: (params = {}) => consumerRequest(`/gifts${queryString(params)}`),
     detail: (id, params = {}) => consumerRequest(
       `/gifts/${encodeURIComponent(id)}${queryString(params)}`,
-      { auth: false },
     ),
-    records: (params = {}) => consumerRequest(`/gifts/records${queryString(params)}`, { auth: false }),
+    records: (params = {}) => consumerRequest(`/gifts/records${queryString(params)}`),
+    claim: (id, data) => consumerRequest(
+      `/gifts/${encodeURIComponent(id)}/claim`,
+      { method: 'POST', data },
+    ),
   },
 
   addresses: {
@@ -181,6 +219,9 @@ export const consumerApi = {
       `/orders/${encodeURIComponent(id)}${queryString(params)}`,
     ),
     /** C-04：报价（不可支付草稿生命周期；can_pay 恒 false） */
+    directPreview: (data) => consumerRequest('/orders/direct-preview', {
+      method: 'POST', data,
+    }),
     quote: (data) => consumerRequest('/orders/quote', { method: 'POST', data }),
     /** C-04：确认草稿（需 quote_fingerprint + confirmation_token；不可支付） */
     createDraft: (data) => consumerRequest('/orders/drafts', { method: 'POST', data }),
@@ -280,13 +321,14 @@ export const consumerApi = {
     /** B9-08：本人售后申请记录（真实分页/筛选） */
     list: (params = {}) => consumerRequest(`/after-sales-records${queryString(params)}`),
   },
-  /** C05-1：本人基础资料（仅公开编号与昵称；头像/手机/邮箱未开放） */
+  /** C05-1：本人基础资料（公开编号、昵称、头像；手机/邮箱未开放） */
   profile: {
     get: () => consumerRequest('/profile'),
     updateNickname: (nickname) => consumerRequest('/profile', {
       method: 'PATCH',
       data: { nickname },
     }),
+    uploadAvatar: (bytes, mime) => consumerUpload('/profile/avatar', bytes, mime),
   },
   /** C05-1 / B10-01：本人商品收藏引用（无商品详情投影） */
   favorites: {
@@ -326,16 +368,21 @@ export const consumerApi = {
   },
   stores: {
     home: (storeId, params = {}) => consumerRequest(
-      `/stores/${encodeURIComponent(storeId)}${queryString(params)}`,
+      hasRealConsumerApi()
+        ? `/stores/${encodeURIComponent(storeId)}/home${queryString(params)}`
+        : `/stores/${encodeURIComponent(storeId)}${queryString(params)}`,
     ),
     products: (storeId, params = {}) => consumerRequest(
-      `/stores/${encodeURIComponent(storeId)}/products${queryString(params)}`,
+      `/stores/${encodeURIComponent(storeId)}/products${queryString(realQuery(params))}`,
+      { auth: false },
     ),
     categories: (storeId, params = {}) => consumerRequest(
-      `/stores/${encodeURIComponent(storeId)}/categories${queryString(params)}`,
+      `/stores/${encodeURIComponent(storeId)}/categories${queryString(realQuery(params))}`,
+      { auth: false },
     ),
     info: (storeId, params = {}) => consumerRequest(
-      `/stores/${encodeURIComponent(storeId)}/info${queryString(params)}`,
+      `/stores/${encodeURIComponent(storeId)}/info${queryString(realQuery(params))}`,
+      { auth: false },
     ),
   },
   browsingHistory: {
@@ -348,6 +395,10 @@ export const consumerApi = {
     createTicket: (data) => consumerRequest('/support/tickets', { method: 'POST', data }),
     ticketDetail: (id) => consumerRequest(`/support/tickets/${encodeURIComponent(String(id))}`),
     ticketPosts: (id) => consumerRequest(`/support/tickets/${encodeURIComponent(String(id))}/posts`),
+    listInquiries: (params = {}) => consumerRequest(`/support/inquiries${queryString(params)}`),
+    createInquiry: (data) => consumerRequest('/support/inquiries', { method: 'POST', data }),
+    inquiryDetail: (id) => consumerRequest(`/support/inquiries/${encodeURIComponent(String(id))}`),
+    inquiryPost: (id, data) => consumerRequest(`/support/inquiries/${encodeURIComponent(String(id))}/posts`, { method: 'POST', data }),
   },
   notificationPreferences: {
     list: () => consumerRequest('/account/notification-preferences'),
@@ -364,6 +415,7 @@ export const consumerApi = {
   /** C07-1/C07-2：私信会话 / 历史游标 / 已读；发送默认关闭 CONSUMER_CHAT_SEND_ENABLED */
   chatSessions: {
     list: (params = {}) => consumerRequest(`/chat/sessions${queryString(params)}`),
+    open: (data = {}) => consumerRequest('/chat/sessions', { method: 'POST', data }),
     messages: (sessionId, params = {}) => consumerRequest(
       `/chat/sessions/${encodeURIComponent(sessionId)}/messages${queryString(params)}`,
     ),
@@ -382,23 +434,26 @@ export const consumerApi = {
   },
 
   payments: {
-    preview: (params = {}) => consumerRequest(`/payments/preview${queryString(params)}`, { auth: false }),
-    result: (params = {}) => consumerRequest(`/payments/result${queryString(params)}`, { auth: false }),
-    selectMethod: (orderId, methodId) => consumerRequest('/payments/select-method', {
+    preview: (params = {}) => consumerRequest(`/payments/preview${queryString(params)}`),
+    result: (params = {}) => consumerRequest(`/payments/result${queryString(params)}`),
+    selectMethod: (data) => consumerRequest('/payments/select-method', {
       method: 'POST',
-      data: { order_id: orderId, method_id: methodId },
-      auth: false,
+      data,
     }),
-    attempt: (orderId, payload = {}) => consumerRequest('/payments/attempt', {
+    attempt: (data) => consumerRequest('/payments/attempt', {
       method: 'POST',
-      data: { order_id: orderId, ...payload },
-      auth: false,
+      data,
     }),
+  },
+  scanPay: {
+    meta: () => consumerRequest('/scan-pay/meta'),
+    records: () => consumerRequest('/scan-pay/records'),
+    pay: (data) => consumerRequest('/scan-pay/pay', { method: 'POST', data }),
   },
   contribution: {
     /** 本地 UI 总览拼装（Vite fixture）；正式契约为 account + entries */
     overview: (params = {}) => consumerRequest(`/contribution/overview${queryString(params)}`, { auth: false }),
-    /** C09-1：本人贡献值账户（balance_units/revision 十进制字符串；缺账户 404） */
+    /** C09-1：本人消费值账户（balance_units/revision 十进制字符串；缺账户 404） */
     account: () => consumerRequest('/contribution/account'),
     /** C09-1：本人账本条目；仅 page/page_size/sort/date_*，禁止多余 query */
     entries: (params = {}) => consumerRequest(`/contribution/entries${queryString(params)}`),
@@ -406,10 +461,12 @@ export const consumerApi = {
     rules: () => consumerRequest('/contribution/rules'),
   },
   vouchers: {
-    /** C-06：本人代金券技术账户（balance_units 不代表可兑付券） */
+    /** C-06：本人消费券账户；release 按 V1.1 首日价格换算，redeem 核销销毁；不抵现 */
     account: () => consumerRequest('/vouchers/account'),
-    /** C-06：本人 draft 生命周期意向（≠已发放/已核销） */
     intents: (params = {}) => consumerRequest(`/vouchers/intents${queryString(params)}`),
+    release: (data) => consumerRequest('/vouchers/release', { method: 'POST', data }),
+    redeem: (data) => consumerRequest('/vouchers/redeem', { method: 'POST', data }),
+    dailyPrice: () => consumerRequest('/vouchers/daily-price'),
     list: (params = {}) => consumerRequest(`/vouchers${queryString(params)}`, { auth: false }),
     detail: (id) => consumerRequest(`/vouchers/${encodeURIComponent(id)}`, { auth: false }),
     usage: (params = {}) => consumerRequest(`/vouchers/usage${queryString(params)}`, { auth: false }),
@@ -419,20 +476,20 @@ export const consumerApi = {
   accountSecurity: {
     center: (params = {}) => consumerRequest(`/account/security${queryString(params)}`, { auth: false }),
     forgotPasswordMeta: (params = {}) => consumerRequest(`/account/security/forgot-password${queryString(params)}`, { auth: false }),
-    changePasswordMeta: (params = {}) => consumerRequest(`/account/security/change-password${queryString(params)}`, { auth: false }),
-    changePhoneMeta: (params = {}) => consumerRequest(`/account/security/change-phone${queryString(params)}`, { auth: false }),
-    deleteAccountMeta: (params = {}) => consumerRequest(`/account/security/delete-account${queryString(params)}`, { auth: false }),
+    changePasswordMeta: (params = {}) => consumerRequest(`/account/security/change-password${queryString(realQuery(params))}`, { auth: true }),
+    changePhoneMeta: (params = {}) => consumerRequest(`/account/security/change-phone${queryString(params)}`, { auth: true }),
+    deleteAccountMeta: (params = {}) => consumerRequest(`/account/security/delete-account${queryString(params)}`, { auth: true }),
     /** C08-1：本人消费者会话历史（无 token/设备/IP；不可强制退出） */
     sessions: (params = {}) => consumerRequest(`/account/sessions${queryString(params)}`),
     /** C08-2：本人账户安全事件（仅 event_kind/outcome/channel/created_at；无 event_key/actor/reason） */
     securityEvents: (params = {}) => consumerRequest(`/account/security-events${queryString(params)}`),
-    agreement: (params = {}) => consumerRequest(`/legal/agreement${queryString(params)}`, { auth: false }),
-    privacy: (params = {}) => consumerRequest(`/legal/privacy${queryString(params)}`, { auth: false }),
+    agreement: (params = {}) => consumerRequest(`/legal/agreement${queryString(realQuery(params))}`, { auth: false }),
+    privacy: (params = {}) => consumerRequest(`/legal/privacy${queryString(realQuery(params))}`, { auth: false }),
     about: (params = {}) => consumerRequest(`/about${queryString(params)}`, { auth: false }),
-    sendCode: (data = {}) => consumerRequest('/account/security/send-code', { method: 'POST', data, auth: false }),
+    sendCode: (data = {}) => consumerRequest('/account/security/send-code', { method: 'POST', data, auth: data.scene !== 'forgot_password' }),
     resetPassword: (data = {}) => consumerRequest('/account/security/reset-password', { method: 'POST', data, auth: false }),
-    changePassword: (data = {}) => consumerRequest('/account/security/change-password', { method: 'POST', data, auth: false }),
-    changePhone: (data = {}) => consumerRequest('/account/security/change-phone', { method: 'POST', data, auth: false }),
-    deleteAccount: (data = {}) => consumerRequest('/account/security/delete-account', { method: 'POST', data, auth: false }),
+    changePassword: (data = {}) => consumerRequest('/account/security/change-password', { method: 'POST', data }),
+    changePhone: (data = {}) => consumerRequest('/account/security/change-phone', { method: 'POST', data, auth: true }),
+    deleteAccount: (data = {}) => consumerRequest('/account/security/delete-account', { method: 'POST', data, auth: true }),
   },
 }

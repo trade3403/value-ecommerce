@@ -114,54 +114,55 @@ function policy(
 $allow = policy($first, 'approved');
 $approve = static fn() => Decision::decide(
     $db, $admin, $first['review_id'],
-    'approved', 'CI approval', $auth, $allow
+    'approved', '', $auth, $allow
 );
 reject(
     fn() => Decision::decide(
         $db, $admin, $first['review_id'],
-        'approved', 'CI approval', $wrongAuth, $allow
+        'approved', '', $wrongAuth, $allow
     ),
     'FORBIDDEN'
 );
 reject(
     fn() => Decision::decide(
         $db, '997402', $first['review_id'],
-        'approved', 'CI approval', $wrongAuth, $allow
+        'approved', '', $wrongAuth, $allow
     ),
     'FORBIDDEN'
 );
 reject(
     fn() => Decision::decide(
         $db, $admin, $first['review_id'],
-        'approved', 'CI approval', $auth, $deny
+        'approved', '', $auth, $deny
     ),
     'FORBIDDEN'
 );
 reject(
     fn() => Decision::decide(
         $db, $admin, $second['review_id'],
-        'approved', 'CI approval', $auth, $allow
+        'approved', '', $auth, $allow
     ),
     'FORBIDDEN'
 );
 reject(
     fn() => Decision::decide(
         $db, $admin, '999999',
-        'approved', 'CI approval', $auth, $allow
+        'approved', '', $auth, $allow
     ),
     'REVIEW_NOT_FOUND'
 );
 reject(
     fn() => Decision::decide(
         $db, $admin, $first['review_id'],
-        'published', 'CI approval', $auth, $allow
+        'published', '', $auth, $allow
     ),
     'INVALID_REQUEST'
 );
 reject(
     fn() => Decision::decide(
         $db, $admin, $first['review_id'],
-        'approved', '', $auth, $allow
+        'rejected', '', $auth,
+        policy($first, 'rejected')
     ),
     'INVALID_REQUEST'
 );
@@ -228,7 +229,7 @@ reject(
 reject(
     fn() => Decision::decide(
         $db, $admin, $first['review_id'],
-        'approved', 'CI approval', $auth, $deny
+        'approved', '', $auth, $deny
     ),
     'FORBIDDEN'
 );
@@ -247,7 +248,7 @@ $statement = $db->prepare(
 $statement->execute([$first['review_id']]);
 $audit = $statement->fetch(PDO::FETCH_ASSOC);
 check($audit['decision'] === 'approved', 'Audit decision');
-check($audit['reason'] === 'CI approval', 'Audit reason');
+check($audit['reason'] === '', 'Audit reason');
 check($audit['reviewer'] === $admin, 'Audit reviewer');
 check($audit['content_sha256'] === $sha, 'Audit SHA');
 foreach ([$first, $second] as $review) {

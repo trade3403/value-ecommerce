@@ -124,7 +124,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import HomeButton from './HomeButton.vue'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -221,7 +221,9 @@ const qtyRules = computed(() => {
 
 const stock = computed(() => {
   if (!matchedVariant.value) return null
-  const value = Number(matchedVariant.value.stock)
+  const raw = matchedVariant.value.stock
+  if (raw == null || raw === '') return null
+  const value = Number(raw)
   return Number.isFinite(value) ? Math.max(0, value) : null
 })
 
@@ -331,9 +333,7 @@ function icon(name) {
 }
 
 function resolveCover(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || String(url).startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 function resetSelections() {
@@ -341,7 +341,9 @@ function resetSelections() {
     delete selections[key]
   })
   groups.value.forEach((group) => {
-    selections[group.key] = ''
+    selections[group.key] = group.options.length === 1
+      ? group.options[0].value
+      : ''
   })
   quantity.value = qtyRules.value.min
   lastChangedGroup.value = ''
@@ -368,6 +370,7 @@ function variantsMatchingOption(groupKey, optionValue) {
 function isVariantUnsellable(variant) {
   if (!variant) return true
   if (variant.sellable === false) return true
+  if (variant.stock == null || variant.stock === '') return false
   const stockValue = Number(variant.stock)
   if (Number.isFinite(stockValue) && stockValue < qtyRules.value.min) return true
   return false

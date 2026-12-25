@@ -7,18 +7,22 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  const errors=[];page.on('pageerror',e=>errors.push(e.name));
  await page.goto('http://127.0.0.1:18762/#/users/ci-user-business-a?page=1&size=10');
+ const loginBtn=page.getByRole('button',{name:'登录',exact:true});
+ const logoutBtn=page.getByRole('button',{name:'退出登录',exact:true});
+ await Promise.race([loginBtn.waitFor({timeout:15000}),logoutBtn.waitFor({timeout:15000})]);
+ if(await logoutBtn.isVisible()){await logoutBtn.click();await loginBtn.waitFor();}
  await page.getByLabel('账号',{exact:true}).fill('admin');
  await page.getByLabel('密码',{exact:true}).fill(process.env.VALUE_CI_PASSWORD);
  await page.getByRole('button',{name:'登录',exact:true}).click();
  const panel=page.getByTestId('user-business'),table=panel.getByTestId('user-business-table');
  await panel.getByText('9007199254740993',{exact:true}).waitFor();
- const voucher=panel.locator('.user-business-accounts .ant-card').filter({has:page.getByText('代金券账户',{exact:true})});
+ const voucher=panel.locator('.user-business-accounts .ant-card').filter({has:page.getByText('消费券账户',{exact:true})});
  assert.equal(await voucher.locator('.user-business-amount').innerText(),'0');
  await table.getByRole('cell',{name:'CI-BUSINESS-A2',exact:true}).waitFor();
  await table.getByRole('cell',{name:'31.50',exact:true}).waitFor();
  await table.getByRole('cell',{name:'12.34',exact:true}).waitFor();
  await panel.getByTestId('user-business-page').filter({hasText:'共 2 条'}).waitFor();
- for(const [name,value] of [['贡献值流水','9007199254740993'],['代金券计划记录','dispatch'],['推荐绑定申请','ci-user-business-b'],['直接团队关系','CI Business Team']]){
+ for(const [name,value] of [['消费值流水','9007199254740993'],['消费券计划记录','dispatch'],['推荐绑定申请','ci-user-business-b'],['直接团队关系','CI Business Team']]){
   await panel.getByRole('button',{name,exact:true}).click();
   await table.getByRole('cell',{name:value,exact:true}).first().waitFor();
   await panel.getByTestId('user-business-page').filter({hasText:'共 1 条'}).waitFor();

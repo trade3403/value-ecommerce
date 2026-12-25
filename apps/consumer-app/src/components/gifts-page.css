@@ -183,6 +183,29 @@
   border-radius: calc(var(--or) * 24);
   box-sizing: border-box;
   box-shadow: 0 calc(var(--or) * 3) calc(var(--or) * 12) rgba(0, 0, 0, 0.035);
+  border: 2px solid transparent;
+}
+
+.gf-card.is-selected {
+  border-color: #c5221f;
+}
+
+.gf-detail {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  margin-top: calc(var(--or) * 8);
+  color: #c5221f;
+  font-size: calc(var(--or) * 26);
+  font-weight: 600;
+}
+
+.gf-select-hint {
+  display: block;
+  margin-top: calc(var(--or) * 24);
+  color: #595959;
+  font-size: calc(var(--or) * 26);
+  text-align: center;
 }
 
 .gf-picture {
@@ -261,7 +284,11 @@
   font-size: calc(var(--or) * 38);
   font-weight: 500;
   opacity: 1 !important;
-  pointer-events: none;
+}
+
+.gf-claim.is-ready {
+  background: #c5221f !important;
+  color: #ffffff !important;
 }
 
 .gf-records {

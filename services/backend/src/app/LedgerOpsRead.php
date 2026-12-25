@@ -38,7 +38,7 @@ final class LedgerOpsRead
         } elseif ($ownerType === 'merchant') {
             $where[] = 'a.user_id IS NULL AND a.merchant_id IS NOT NULL';
         }
-        $sql .= ' WHERE '.implode(' AND ', $where).' ORDER BY a.id';
+        $sql .= ' WHERE '.implode(' AND ', $where).' ORDER BY a.id DESC';
         return [$sql, $args];
     }
 
@@ -55,7 +55,7 @@ final class LedgerOpsRead
             $where[] = 'a.id=CAST(? AS UNSIGNED)';
             $args[] = $accountId;
         }
-        $sql .= ' WHERE '.implode(' AND ', $where).' ORDER BY e.id';
+        $sql .= ' WHERE '.implode(' AND ', $where).' ORDER BY e.id DESC';
         return [$sql, $args];
     }
 
@@ -73,7 +73,7 @@ final class LedgerOpsRead
         } elseif ($ownerType === 'merchant') {
             $where[] = 'a.user_id IS NULL AND a.merchant_id IS NOT NULL';
         }
-        $sql .= ' WHERE '.implode(' AND ', $where).' ORDER BY a.id';
+        $sql .= ' WHERE '.implode(' AND ', $where).' ORDER BY a.id DESC';
         return [$sql, $args];
     }
 
@@ -93,7 +93,7 @@ final class LedgerOpsRead
         if ($where) {
             $sql .= ' WHERE '.implode(' AND ', $where);
         }
-        $sql .= ' ORDER BY r.id';
+        $sql .= ' ORDER BY r.id DESC';
         return [$sql, $args];
     }
 

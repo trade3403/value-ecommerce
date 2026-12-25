@@ -16,8 +16,16 @@ const MESSAGES = {
   SERVICE_UNAVAILABLE: '服务暂不可用，请稍后重试。',
   MAINTENANCE: '服务维护中。',
   INVALID_CREDENTIALS: '账号或密码不正确。',
+  ACCOUNT_UNAVAILABLE: '该账号不可用，请更换账号或直接登录。',
   INVALID_REQUEST: '请求参数不正确。',
   VALIDATION_ERROR: '请求参数不正确。',
+  INVALID_IMAGE: '请上传清晰的 JPG 或 PNG 图片。',
+  IMAGE_INPUT_SIZE: '图片过大，请换一张较小的图片。',
+  IMAGE_UNSUPPORTED_TYPE: '请上传 JPG 或 PNG 图片。',
+  IMAGE_MIME_MISMATCH: '图片格式与内容不一致，请重新选择。',
+  IMAGE_DIMENSIONS: '图片尺寸不符合要求，请换一张。',
+  IMAGE_DECODE_FAILED: '图片无法读取，请重新选择。',
+  IMAGE_ENCODE_FAILED: '图片处理失败，请重新选择。',
   RATE_LIMITED: '操作过于频繁，请稍后再试。',
   UNAUTHENTICATED: '登录状态已失效，请重新登录。',
   FORBIDDEN: '当前账号没有访问权限。',
@@ -29,6 +37,7 @@ const MESSAGES = {
   HTTP_422: '请求参数不正确。',
   HTTP_503: '服务暂不可用，请稍后重试。',
   NOT_FOUND: '记录不存在或不可访问。',
+  ALREADY_APPLIED: '你已有进行中或已通过的入驻申请。',
 }
 
 export class ConsumerApiError extends Error {
@@ -45,38 +54,79 @@ export function isConsumerApiConfigured() {
   return API_BASE.length > 0
 }
 
+const TOKEN_RE = /^[a-f0-9]{64}$/
+
+function readStoredConsumerToken(read) {
+  try {
+    const value = read() || ''
+    return TOKEN_RE.test(value) ? value : ''
+  } catch {
+    return ''
+  }
+}
+
 export function getConsumerToken() {
   try {
-    if (typeof globalThis.uni?.getStorageSync === 'function') return globalThis.uni.getStorageSync(TOKEN_KEY) || ''
-    return globalThis.sessionStorage?.getItem(TOKEN_KEY) || ''
+    if (typeof globalThis.uni?.getStorageSync === 'function') {
+      const fromUni = readStoredConsumerToken(() => globalThis.uni.getStorageSync(TOKEN_KEY))
+      if (fromUni) return fromUni
+    }
+    const fromLocal = readStoredConsumerToken(() => globalThis.localStorage?.getItem(TOKEN_KEY))
+    if (fromLocal) return fromLocal
+    return readStoredConsumerToken(() => globalThis.sessionStorage?.getItem(TOKEN_KEY))
   } catch { return '' }
 }
 
 export function setConsumerToken(token) {
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
+  if (typeof token !== 'string' || !TOKEN_RE.test(token)) {
     throw new ConsumerApiError('INVALID_SESSION', '登录响应缺少有效会话凭据。')
   }
-  if (typeof globalThis.uni?.setStorageSync === 'function') globalThis.uni.setStorageSync(TOKEN_KEY, token)
-  else if (globalThis.sessionStorage) globalThis.sessionStorage.setItem(TOKEN_KEY, token)
-  else throw new ConsumerApiError('INVALID_SESSION', '当前浏览器无法安全保存登录状态。')
+  let saved = false
+  try {
+    if (typeof globalThis.uni?.setStorageSync === 'function') {
+      globalThis.uni.setStorageSync(TOKEN_KEY, token)
+      saved = true
+    }
+  } catch { /* continue with browser storage */ }
+  try {
+    if (globalThis.localStorage) {
+      globalThis.localStorage.setItem(TOKEN_KEY, token)
+      saved = true
+    }
+  } catch { /* continue with session storage */ }
+  try {
+    if (globalThis.sessionStorage) {
+      globalThis.sessionStorage.setItem(TOKEN_KEY, token)
+      saved = true
+    }
+  } catch { /* ignore unavailable session storage */ }
+  if (!saved) throw new ConsumerApiError('INVALID_SESSION', '当前浏览器无法安全保存登录状态。')
+  queueMicrotask(() => {
+    import('../utils/global-state.js')
+      .then(({ handleSessionRestored }) => handleSessionRestored())
+      .catch(() => { /* optional host */ })
+  })
 }
 
 export function clearConsumerToken() {
-  try {
-    if (typeof globalThis.uni?.removeStorageSync === 'function') globalThis.uni.removeStorageSync(TOKEN_KEY)
-    else globalThis.sessionStorage?.removeItem(TOKEN_KEY)
-  } catch { /* storage can be unavailable during teardown */ }
+  try { globalThis.uni?.removeStorageSync?.(TOKEN_KEY) } catch { /* storage can be unavailable during teardown */ }
+  try { globalThis.localStorage?.removeItem(TOKEN_KEY) } catch { /* ignore */ }
+  try { globalThis.sessionStorage?.removeItem(TOKEN_KEY) } catch { /* ignore */ }
 }
 
-function apiError(response) {
+function apiError(response, hadToken = false) {
   const status = response?.statusCode || 0
   const body = response?.data
   const code = typeof body?.code === 'string' ? body.code : `HTTP_${status}`
   const payload = body && typeof body === 'object' && body.data !== undefined ? body.data : undefined
   const statusMessage = MESSAGES[`HTTP_${status}`]
+  const unauthenticated = status === 401 || code === 'UNAUTHENTICATED' || code === 'HTTP_401'
+  const message = unauthenticated && !hadToken
+    ? '请先登录。'
+    : (MESSAGES[code] || statusMessage || body?.message || '服务暂时无法处理请求，请稍后重试。')
   return new ConsumerApiError(
     code,
-    MESSAGES[code] || statusMessage || body?.message || '服务暂时无法处理请求，请稍后重试。',
+    message,
     status,
     payload,
   )
@@ -136,31 +186,36 @@ export function consumerRequest(path, { method = 'GET', data, headers = {}, auth
           return
         }
         if (response.statusCode === 401) {
-          clearConsumerToken()
-          // 延迟通知会话宿主；捕获失败以免测试/无宿主环境产生未处理拒绝
-          queueMicrotask(() => {
-            import('../utils/global-state.js')
-              .then(({ handleSessionExpired }) => {
-                let restore = ''
-                try {
-                  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
-                  const cur = pages?.[pages.length - 1]
-                  if (cur?.route) restore = `/${cur.route}`
-                  if (cur?.options && typeof cur.options === 'object') {
-                    const q = new URLSearchParams()
-                    Object.keys(cur.options).forEach((k) => {
-                      if (cur.options[k] != null) q.set(k, String(cur.options[k]))
-                    })
-                    const qs = q.toString()
-                    if (qs) restore += `?${qs}`
-                  }
-                } catch { /* */ }
-                handleSessionExpired({ restoreRoute: restore })
-              })
-              .catch(() => { /* optional host */ })
-          })
+          const hadToken = Boolean(token)
+          const currentToken = getConsumerToken()
+          // 未携带凭据的 401 是未登录，不是会话失效；避免商品详情被全局弹窗挡住。
+          // 旧请求的 401 不得清掉刚登录写入的新会话。
+          if (hadToken && currentToken === token) {
+            clearConsumerToken()
+            queueMicrotask(() => {
+              import('../utils/global-state.js')
+                .then(({ handleSessionExpired }) => {
+                  let restore = ''
+                  try {
+                    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+                    const cur = pages?.[pages.length - 1]
+                    if (cur?.route) restore = `/${cur.route}`
+                    if (cur?.options && typeof cur.options === 'object') {
+                      const q = new URLSearchParams()
+                      Object.keys(cur.options).forEach((k) => {
+                        if (cur.options[k] != null) q.set(k, String(cur.options[k]))
+                      })
+                      const qs = q.toString()
+                      if (qs) restore += `?${qs}`
+                    }
+                  } catch { /* */ }
+                  handleSessionExpired({ restoreRoute: restore, expiredToken: token })
+                })
+                .catch(() => { /* optional host */ })
+            })
+          }
         }
-        const err = apiError(response)
+        const err = apiError(response, Boolean(token))
         err.__response = response
         reject(err)
   }
@@ -196,5 +251,36 @@ export function consumerRequest(path, { method = 'GET', data, headers = {}, auth
         finish(response, resolve, failToDemo)
       })
       .catch(() => failToDemo(new ConsumerApiError('NETWORK_ERROR')))
+  })
+}
+
+export function consumerUpload(path, bytes, mime) {
+  if (!API_BASE) return Promise.reject(new ConsumerApiError('API_NOT_CONFIGURED'))
+  const token = getConsumerToken()
+  if (!token) return Promise.reject(new ConsumerApiError('UNAUTHENTICATED', '请先登录。', 401))
+  const url = `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Content-Type': mime || 'application/octet-stream',
+    },
+    body: bytes,
+    credentials: 'same-origin',
+  }).then(async (response) => {
+    const raw = await response.text()
+    let data = raw
+    try { data = raw ? JSON.parse(raw) : null } catch { /* keep text */ }
+    if (response.status >= 200 && response.status < 300 && data && typeof data === 'object' && data.data !== undefined) {
+      return data.data
+    }
+    if (response.status === 401 && getConsumerToken() === token) {
+      clearConsumerToken()
+    }
+    throw apiError({ statusCode: response.status, data }, true)
+  }).catch((error) => {
+    if (error instanceof ConsumerApiError) throw error
+    throw new ConsumerApiError('NETWORK_ERROR')
   })
 }

@@ -64,6 +64,21 @@ final class CatalogDraftRead
             if ($v!==null&&!is_string($v)) throw new \RuntimeException('Invalid stored draft');
             $out[$key]=$v;
         }
+        if (array_key_exists('shipping_mode',$payload)) {
+            $v=$payload['shipping_mode'];
+            if ($v!==null&&!is_string($v)) throw new \RuntimeException('Invalid stored draft');
+            $out['shipping_mode']=$v;
+        }
+        if (array_key_exists('free_shipping',$payload)) {
+            $v=$payload['free_shipping'];
+            if ($v!==null&&$v!==0&&$v!==1&&$v!=='0'&&$v!=='1') throw new \RuntimeException('Invalid stored draft');
+            $out['free_shipping']=$v===null?null:(int)$v;
+        }
+        if (array_key_exists('detail_html',$payload)) {
+            $v=$payload['detail_html'];
+            if ($v!==null&&!is_string($v)) throw new \RuntimeException('Invalid stored draft');
+            $out['detail_html']=$v;
+        }
         if (!isset($payload['skus'])||!is_array($payload['skus'])||count($payload['skus'])>100) throw new \RuntimeException('Invalid stored draft');
         $out['skus']=[];
         foreach ($payload['skus'] as $sku) {
@@ -161,8 +176,13 @@ final class CatalogDraftRead
     public static function prepareProduct(PDO $db,string $merchant,string $id): array
     {
         $args=[$merchant,$id];
-        $record=self::q($db,'SELECT m.public_id AS merchant_public_id,CAST(p.id AS CHAR) AS product_id,CAST(p.category_id AS CHAR) AS category_id,CAST(l.platform_category_id AS CHAR) AS platform_category_id,CAST(l.brand_id AS CHAR) AS brand_id,p.name,p.subtitle,p.summary,p.unit_name,p.cover_key,p.spu_code,p.barcode,p.search_keywords,p.manufacturer_name,p.origin_country_code,p.warranty_summary FROM products p JOIN merchants m ON m.id=p.merchant_id LEFT JOIN product_catalog_links l ON l.merchant_id=p.merchant_id AND l.product_id=p.id WHERE p.merchant_id=? AND p.id=?',$args)->fetch();
+        $record=self::q($db,'SELECT m.public_id AS merchant_public_id,CAST(p.id AS CHAR) AS product_id,CAST(p.category_id AS CHAR) AS category_id,CAST(l.platform_category_id AS CHAR) AS platform_category_id,CAST(l.platform_brand_id AS CHAR) AS brand_id,p.name,p.subtitle,p.summary,p.unit_name,p.description,p.cover_key,p.spu_code,p.barcode,p.search_keywords,p.manufacturer_name,p.origin_country_code,p.warranty_summary,p.shipping_mode,p.free_shipping FROM products p JOIN merchants m ON m.id=p.merchant_id LEFT JOIN product_catalog_links l ON l.merchant_id=p.merchant_id AND l.product_id=p.id WHERE p.merchant_id=? AND p.id=?',$args)->fetch();
         if (!$record) self::missing();
+        $mode=$record['shipping_mode']??null;
+        $free=$record['free_shipping']??null;
+        unset($record['shipping_mode'],$record['free_shipping']);
+        if (in_array($mode,['express','pickup'],true)) $record['shipping_mode']=$mode;
+        if ($free===0||$free===1||$free==='0'||$free==='1') $record['free_shipping']=(int)$free;
         $skus=self::q($db,'SELECT CAST(id AS CHAR) AS id,sku_code,spec_label,CAST(price AS CHAR) AS price,CAST(list_price AS CHAR) AS list_price,image_key,barcode,CAST(weight_grams AS CHAR) AS weight_grams,CAST(length_mm AS CHAR) AS length_mm,CAST(width_mm AS CHAR) AS width_mm,CAST(height_mm AS CHAR) AS height_mm FROM product_skus WHERE merchant_id=? AND product_id=? ORDER BY id LIMIT 101',$args)->fetchAll();
         $record['skus']=array_slice($skus,0,100);
         if (count($skus)>100) return ['draft_id'=>null,'revision'=>null,'payload'=>self::projection($record),'truncated'=>true];
@@ -229,6 +249,11 @@ final class CatalogDraftRead
             }
             $record['media']=$media;
         }
+        require_once __DIR__.'/CatalogDetailHtml.php';
+        $stored=$record['description']??null;
+        unset($record['description']);
+        if (is_string($stored)) $record['detail_html']=CatalogDetailHtml::sanitize($stored);
+        elseif (!empty($record['media']['detail'])) $record['detail_html']=CatalogDetailHtml::fromDetailImages($record['media']['detail']);
         try {
             $payload=self::projection($record);
         } catch (\RuntimeException $e) {
@@ -286,7 +311,7 @@ final class CatalogDraftRead
             [$sql,$args,$order]=match($kind) {
                 'merchant'=>['SELECT public_id AS value,name AS label FROM merchants WHERE status=1',[],'label,value'],
                 'merchant_category'=>['SELECT CAST(id AS CHAR) AS value,name AS label,CAST(parent_id AS CHAR) AS parent_id FROM product_categories WHERE merchant_id=?',[$merchant],'label,value+0'],
-                'brand'=>['SELECT CAST(id AS CHAR) AS value,brand_name AS label FROM catalog_brands WHERE merchant_id=?',[$merchant],'label,value+0'],
+                'brand'=>["SELECT CAST(id AS CHAR) AS value,brand_name AS label FROM platform_catalog_brands WHERE status='active'",[],'label,value+0'],
                 'platform_category'=>["SELECT CAST(leaf.id AS CHAR) AS value,CONCAT(root.category_name,' / ',parent.category_name,' / ',leaf.category_name) AS label FROM platform_catalog_categories leaf JOIN platform_catalog_categories parent ON parent.id=leaf.parent_id JOIN platform_catalog_categories root ON root.id=parent.parent_id AND root.parent_id IS NULL WHERE NOT EXISTS (SELECT 1 FROM platform_catalog_categories child WHERE child.parent_id=leaf.id)",[],'label,value+0'],
             };
             return self::paged($db,$sql,$args,$order,$query);

@@ -22,3 +22,23 @@
 
 ## 后台全面 UI 升级（用户确认，2026-12-07）
 平台后台按 [AD-UI-00 至 AD-UI-09](docs/development/admin-console/ADMIN_UI_UPGRADE.md) 实施 CRMEB V6 交互参考升级，保留深蓝品牌及既有技术栈、真实 API、权限与业务门禁。先公共布局和组件，再商品独立编辑/SKU/富文本，再其余菜单。适用 UI Skill 和 references 不得跳过；真实参考未查看时标待验。CI 成功后增量部署原测试服务器，不另建验收服务器，不重复迁移。当前仅 A 线，不改 B/C，APP 最后。
+
+## 后台列表默认排序规范
+- 普通业务管理列表默认最新记录在前，优先按业务时间 DESC、主键 DESC 排序。
+- 无时间字段时核实主键生成规则后采用主键倒序。
+- 必须在后端先排序再分页，禁止仅反转前端当前页。
+- 分类、等级、区域、菜单、人工排序、业务优先级队列及详情时间线保留原有业务顺序。
+- 不改变消费者端推荐及展示排序。
+- 新增和修改列表接口必须验证默认排序及跨页稳定性。
+
+## 全局业务弹窗规范
+
+业务弹窗必须水平、垂直居中。禁止新增原生 alert、confirm、prompt 业务调用。保留浏览器 beforeunload 安全提醒。异步确认必须等待用户选择后才执行写操作。
+
+详细规范：.agents/skills/value-ecommerce-ui/references/dialog-standard.md
+
+
+<!-- VE_GLOBAL_DIALOG_STANDARD -->
+## 全局弹窗开发规范
+
+所有弹窗相关任务必须先读取 `docs/development/GLOBAL_DIALOG_STANDARD.md`，按对应应用规范执行，不得混用四端弹窗样式。

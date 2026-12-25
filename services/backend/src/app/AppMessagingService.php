@@ -44,18 +44,26 @@ final class AppMessagingService
     {
         return self::row(self::q($db,'SELECT CAST(c.id AS CHAR) AS id,p.joined_at FROM app_private_conversations c JOIN app_private_members p ON p.conversation_id=c.id WHERE c.public_id=? AND p.user_id=? FOR UPDATE',[self::key($conversation),$actor]));
     }
-    public static function inbox(PDO $db,string $actor,int $page=1,int $size=20,bool $unreadOnly=false): array
+    public static function inbox(PDO $db,string $actor,int $page=1,int $size=20,bool $unreadOnly=false,string $category='all'): array
     {
         self::actor($db,$actor);$limit=self::page($page,$size);
         $from=' FROM app_notification_inbox i JOIN app_notifications n ON n.id=i.notification_id WHERE i.user_id=?'.($unreadOnly?' AND i.read_at IS NULL':'');
-        $total=(string)self::q($db,'SELECT COUNT(*)'.$from,[$actor])->fetchColumn();
-        $items=self::q($db,'SELECT n.public_id,n.title,n.published_at,i.received_at,i.read_at'.$from.' ORDER BY i.received_at DESC,i.notification_id DESC'.$limit,[$actor])->fetchAll(PDO::FETCH_ASSOC);
+        if (!in_array($category,['all','system','order'],true)) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+        $args=[$actor];
+        if ($category!=='all') {
+            $from.=' AND n.category=?';
+            $args[]=$category;
+        }
+        $total=(string)self::q($db,'SELECT COUNT(*)'.$from,$args)->fetchColumn();
+        $items=self::q($db,'SELECT n.public_id,n.title,n.category,n.order_public_id,n.published_at,i.received_at,i.read_at'.$from.' ORDER BY i.received_at DESC,i.notification_id DESC'.$limit,$args)->fetchAll(PDO::FETCH_ASSOC);
         return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>$size];
     }
     public static function notification(PDO $db,string $actor,string $notice): array
     {
         self::actor($db,$actor);
-        return self::row(self::q($db,'SELECT n.public_id,n.title,n.body_text,n.published_at,i.received_at,i.read_at FROM app_notification_inbox i JOIN app_notifications n ON n.id=i.notification_id WHERE i.user_id=? AND n.public_id=?',[$actor,self::key($notice)]));
+        return self::row(self::q($db,'SELECT n.public_id,n.title,n.body_text,n.category,n.order_public_id,n.published_at,i.received_at,i.read_at FROM app_notification_inbox i JOIN app_notifications n ON n.id=i.notification_id WHERE i.user_id=? AND n.public_id=?',[$actor,self::key($notice)]));
     }
     public static function readNotification(PDO $db,string $actor,string $notice): array
     {
@@ -102,6 +110,19 @@ final class AppMessagingService
         self::actor($db,$actor);
         $notices=(string)self::q($db,'SELECT COUNT(*) FROM app_notification_inbox WHERE user_id=? AND read_at IS NULL',[$actor])->fetchColumn();
         $messages=(string)self::q($db,'SELECT COUNT(*) FROM app_private_members p JOIN app_private_messages m ON m.conversation_id=p.conversation_id AND m.created_at>=p.joined_at LEFT JOIN app_private_message_receipts r ON r.conversation_id=m.conversation_id AND r.message_id=m.id AND r.user_id=p.user_id WHERE p.user_id=? AND m.sender_user_id<>p.user_id AND r.message_id IS NULL',[$actor])->fetchColumn();
-        return ['notifications'=>$notices,'private_messages'=>$messages];
+        $counts=self::q($db,
+            'SELECT n.category,COUNT(*) AS total
+             FROM app_notification_inbox i
+             JOIN app_notifications n ON n.id=i.notification_id
+             WHERE i.user_id=? AND i.read_at IS NULL
+             GROUP BY n.category',[$actor]
+        )->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        return [
+            'notifications'=>$notices,
+            'private_messages'=>$messages,
+            'system_notifications'=>(string)($counts['system']??0),
+            'order_notifications'=>(string)($counts['order']??0)
+        ];
     }
 }

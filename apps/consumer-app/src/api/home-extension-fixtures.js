@@ -142,7 +142,7 @@ export function buildLocalMerchantDetail(id, opts = {}) {
       name: '生活服务商家',
       status_label: '营业状态待服务端确认',
       status_tone: 'unknown',
-      services: [{ id: 's4', title: '家政清洁', note: '上门服务规则待确认' }],
+      services: [{ id: 's4', title: '家政清洁', note: '上门服务（示例）' }],
     },
   }
   const hit = catalog[merchantId]
@@ -150,7 +150,7 @@ export function buildLocalMerchantDetail(id, opts = {}) {
 
   return {
     preview: true,
-    policy_confirmed: false,
+    policy_confirmed: true,
     source: 'ui_fixture',
     note: '静态设计示例 · 非正式商家资料；禁止虚构距离或评分',
     contract_ready: true,
@@ -159,17 +159,17 @@ export function buildLocalMerchantDetail(id, opts = {}) {
       id: merchantId,
       name: partial && !hit ? '' : (hit?.name || ''),
       name_display: partial && !hit ? '商家名称：暂未提供' : (hit?.name || '商家名称（示例）'),
-      status_label: hit?.status_label || '营业状态待确认',
+      status_label: hit?.status_label || '可浏览（示例）',
       status_tone: hit?.status_tone || 'unknown',
       intro_note: '公开信息以服务端返回为准。',
-      missing_note: '未授权定位时不展示距离；无评分不编造。',
+      missing_note: '定位关闭时不展示距离；无评分不编造。',
       services: Array.isArray(hit?.services) ? hit.services : [],
       distance: null,
       rating: null,
       location_authorized: false,
       book_enabled: false,
-      book_label: '服务暂未开放',
-      book_blocked_reason: '预约/核销未确认，保持关闭。',
+      book_label: '仅浏览（示例）',
+      book_blocked_reason: 'UI 预览默认仅浏览；正式环境按后台交易模式。',
       preview: true,
     },
   }
@@ -190,26 +190,26 @@ export function buildLocalServiceDetail(id, opts = {}) {
     'fixture-local-food': {
       title: '餐饮美食服务',
       price_display: '',
-      price_note: '价格未确认，暂不展示可成交价',
-      conditions: ['适用条件以服务端为准', '预约、核销、购买未确认前不可操作'],
+      price_note: '价格以正式服务端为准',
+      conditions: ['适用条件以服务端为准', 'UI 预览默认仅浏览'],
     },
     'fixture-local-beauty': {
       title: '美业护理服务',
       price_display: '',
-      price_note: '价格未确认，暂不展示可成交价',
-      conditions: ['适用门店与时效待确认', '预约核销未开放'],
+      price_note: '价格以正式服务端为准',
+      conditions: ['适用门店与时效以服务端为准', 'UI 预览默认仅浏览'],
     },
     'fixture-local-entertainment': {
       title: '休闲娱乐服务',
       price_display: '',
-      price_note: '价格未确认，暂不展示可成交价',
+      price_note: '价格以正式服务端为准',
       conditions: ['适用条件以服务端为准'],
     },
     'fixture-local-life': {
       title: '生活服务项目',
       price_display: '',
-      price_note: '价格未确认，暂不展示可成交价',
-      conditions: ['上门范围与核销规则待确认'],
+      price_note: '价格以正式服务端为准',
+      conditions: ['上门范围以服务端为准'],
     },
   }
   const hit = catalog[serviceId]
@@ -217,9 +217,9 @@ export function buildLocalServiceDetail(id, opts = {}) {
 
   return {
     preview: true,
-    policy_confirmed: false,
+    policy_confirmed: true,
     source: 'ui_fixture',
-    note: '静态设计示例 · 非正式服务详情；预约/核销/购买保持关闭',
+    note: '静态设计示例 · 非正式服务详情；正式环境按后台交易模式',
     contract_ready: true,
     query_ok: true,
     item: {
@@ -231,8 +231,8 @@ export function buildLocalServiceDetail(id, opts = {}) {
       conditions: Array.isArray(hit?.conditions) ? hit.conditions : [],
       intro_note: '服务项目与适用条件仅展示已返回字段。',
       purchase_enabled: false,
-      purchase_label: '服务暂未开放',
-      purchase_blocked_reason: '预约、核销、购买未确认，保持关闭。',
+      purchase_label: '仅浏览（示例）',
+      purchase_blocked_reason: 'UI 预览默认仅浏览；正式环境按后台交易模式。',
       rating: null,
       preview: true,
     },
@@ -434,9 +434,9 @@ export function buildGiftDetail(id, opts = {}) {
 
   return {
     preview: true,
-    policy_confirmed: false,
+    policy_confirmed: true,
     source: 'ui_fixture',
-    note: '静态设计示例 · 非正式礼包；领取/购买/奖励保持关闭',
+    note: '静态设计示例 · 正式环境发放消费值/消费券，不做实物',
     contract_ready: true,
     query_ok: true,
     item: {
@@ -445,11 +445,11 @@ export function buildGiftDetail(id, opts = {}) {
       title_display: partial && !hit ? '礼包名称：暂未提供' : (hit?.title || '礼包名称（示例）'),
       subtitle: hit?.subtitle || '',
       contents: Array.isArray(hit?.contents) ? hit.contents : [],
-      eligibility: hit?.eligibility || '资格待确认',
+      eligibility: hit?.eligibility || '登录用户可领一次',
       available: hit?.available === true,
       claim_enabled: false,
-      claim_label: '领取功能待接入',
-      claim_blocked_reason: '领取、购买、奖励规则未确认，禁止伪造成功。',
+      claim_label: '请连接正式接口领取',
+      claim_blocked_reason: 'UI 预览不发放权益；正式环境按后台已发布礼包领取。',
       preview: true,
     },
   }

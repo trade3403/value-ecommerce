@@ -46,6 +46,7 @@ else:
         assert not {'cover_key','cost_price','merchant_id','description'} & item.keys()
         detail=req('detail',200,id=p)['data']
         assert detail['id']==p and detail['skus'] and all('cost_price' not in s for s in detail['skus'])
+        assert isinstance(detail.get('gallery_images'),list) and isinstance(detail.get('detail_images'),list)
         assert req('cover',200,id=p)==os.environ['VALUE_CI_PUBLIC_SHA']
         req('detail',404,id=hidden)
         req('cover',404,id=hidden)

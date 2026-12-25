@@ -5,9 +5,20 @@ import {join} from 'node:path';
 const browser=await chromium.launch({headless:true});
 const password=process.env.VALUE_CI_PASSWORD;
 let checks=0;
+async function waitAuthReady(page){
+ const loginBtn=page.getByRole('button',{name:'登录',exact:true});
+ const logoutBtn=page.getByRole('button',{name:'退出登录',exact:true});
+ await Promise.race([loginBtn.waitFor({timeout:15000}),logoutBtn.waitFor({timeout:15000})]);
+}
 async function login(page,port,user,merchant){
  console.log('Checking login: '+user);
  await page.goto('http://127.0.0.1:'+port);
+ await waitAuthReady(page);
+ const existing=page.getByRole('button',{name:'退出登录',exact:true});
+ if(await existing.isVisible()){
+  await existing.click();
+  await page.getByRole('button',{name:'登录',exact:true}).waitFor();
+ }
  await page.getByLabel('账号',{exact:true}).fill(user);
  await page.getByLabel('密码',{exact:true}).fill(password);
  if(merchant)await page.getByLabel('商家编号',{exact:true}).fill(merchant);
@@ -25,8 +36,8 @@ async function list(page,parent,child,parentKey,childKey,expected,excluded){
  const childLabel=page.getByTestId('nav-'+childKey).filter({hasText:child});
  if(!await childLabel.isVisible())await parentLabel.click();
  await childLabel.click();
- await page.getByRole('cell',{name:expected,exact:true}).waitFor();
- if(excluded)assert.equal(await page.getByRole('cell',{name:excluded,exact:true}).count(),0);
+ await page.getByRole('cell',{name:expected,exact:true}).or(page.getByRole('button',{name:expected,exact:true})).first().waitFor();
+ if(excluded)assert.equal(await page.getByRole('cell',{name:excluded,exact:true}).count()+await page.getByRole('button',{name:excluded,exact:true}).count(),0);
  checks++;
 }
 async function detail(page,own,other){
@@ -138,7 +149,7 @@ try{
  await list(admin,'商品与供应链','商品管理','products','products-1','Product A');
  const productList=admin.getByTestId('admin-product-list');
  if(process.env.VALUE_CI_USE_V2==='1'){
-  const row=productList.getByRole('row').filter({has:admin.getByRole('cell',{name:'Product A',exact:true})});
+  const row=productList.getByRole('row').filter({has:admin.getByRole('button',{name:'Product A',exact:true})});
   await row.getByRole('cell',{name:'BROWSER-LIVE-SPU',exact:true}).waitFor();
   await row.getByRole('cell',{name:'12.50',exact:true}).waitFor();
   await row.getByRole('cell',{name:'Browser Brand',exact:true}).waitFor();
@@ -148,11 +159,12 @@ try{
   await productList.getByText('暂无匹配商品',{exact:true}).waitFor();
   await productList.getByTestId('page-summary').filter({hasText:'共 0 条'}).waitFor();
   await productList.getByLabel('商品关键词',{exact:true}).fill('BROWSER-LIVE-SPU');
+  await productList.getByRole('button',{name:'更多筛选',exact:true}).click();
   await productList.getByLabel('商家公开编号',{exact:true}).fill('ci-shop-a');
   await productList.getByRole('button',{name:'查询商品',exact:true}).click();
   await productList.getByTestId('page-summary').filter({hasText:'共 1 条'}).waitFor();
-  await productList.getByRole('cell',{name:'Product A',exact:true}).waitFor();
-  assert.equal(await productList.getByRole('cell',{name:'Product B',exact:true}).count(),0);
+  await productList.getByRole('button',{name:'Product A',exact:true}).waitFor();
+  assert.equal(await productList.getByRole('button',{name:'Product B',exact:true}).count(),0);
   assert.ok(!admin.url().includes('BROWSER-LIVE-SPU'));
   if(process.env.VALUE_UI_EVIDENCE_DIR){
    mkdirSync(process.env.VALUE_UI_EVIDENCE_DIR,{recursive:true});
@@ -168,7 +180,7 @@ try{
   assert.equal(await productList.getByRole('button',{name:'查询商品',exact:true}).isDisabled(),true);
  }
  await admin.getByLabel('每页条数',{exact:true}).selectOption('20');
- await admin.getByRole('cell',{name:'Product A',exact:true}).waitFor();
+ await admin.getByRole('button',{name:'Product A',exact:true}).waitFor();
  await admin.getByRole('button',{name:'查看商品详情 101',exact:true}).click();
  await admin.getByTestId('master-detail').getByRole('cell',{name:'SKU-A-DETAIL',exact:true}).waitFor();
  assert.match(admin.url(),/#\/products\/101\?page=1&size=20$/);
@@ -232,22 +244,24 @@ try{
   await admin.setViewportSize({width:1280,height:800});
  }
  await admin.goBack();
- await admin.getByRole('cell',{name:'Product A',exact:true}).waitFor();
+ await admin.getByRole('button',{name:'Product A',exact:true}).waitFor();
  assert.equal(await admin.getByLabel('每页条数',{exact:true}).inputValue(),'20');
  await admin.goForward();
  await admin.getByTestId('master-detail').getByRole('cell',{name:'SKU-A-DETAIL',exact:true}).waitFor();
  const deep=admin.url();
+ assert.equal(/[?&#](access_token|token)=/.test(deep),false);
+ const guest=await browser.newContext();
+ const guestPage=await guest.newPage();
+ await guestPage.goto(deep);
+ await guestPage.getByRole('button',{name:'登录',exact:true}).waitFor();
+ assert.equal(await guestPage.getByTestId('master-detail').count(),0);
+ assert.equal(/[?&#](access_token|token)=/.test(guestPage.url()),false);
+ await guest.close();
  const isolated=await browser.newPage();
  await isolated.goto(deep);
- await isolated.getByRole('button',{name:'登录',exact:true}).waitFor();
- assert.equal(await isolated.getByTestId('master-detail').count(),0);
- await isolated.getByLabel('账号',{exact:true}).fill('admin');
- await isolated.getByLabel('密码',{exact:true}).fill(password);
- await isolated.getByRole('button',{name:'登录',exact:true}).click();
  await isolated.getByTestId('master-detail').getByRole('cell',{name:'SKU-A-DETAIL',exact:true}).waitFor();
  await isolated.reload();
- await isolated.getByRole('button',{name:'登录',exact:true}).waitFor();
- assert.equal(await isolated.getByTestId('master-detail').count(),0);
+ await isolated.getByTestId('master-detail').getByRole('cell',{name:'SKU-A-DETAIL',exact:true}).waitFor();
  await isolated.close();
  checks+=5;
  assert.equal(await admin.getByTestId('master-detail').getByRole('cell',{name:'SKU-B-DETAIL',exact:true}).count(),0);
@@ -255,14 +269,14 @@ try{
  await returnButton.focus();
  await returnButton.press('Enter');
  await admin.getByTestId('master-detail').waitFor({state:'detached'});
- await admin.getByRole('cell',{name:'Product A',exact:true}).waitFor();
+ await admin.getByRole('button',{name:'Product A',exact:true}).waitFor();
  assert.equal(await admin.getByLabel('每页条数',{exact:true}).inputValue(),'20');checks++;
  if(isV2){
   assert.equal(await productList.getByLabel('商品关键词',{exact:true}).inputValue(),'BROWSER-LIVE-SPU');
   assert.equal(await productList.getByLabel('商家公开编号',{exact:true}).inputValue(),'ci-shop-a');
   await productList.getByTestId('page-summary').filter({hasText:'共 1 条'}).waitFor();
   await productList.getByRole('button',{name:'重置商品筛选',exact:true}).click();
-  await productList.getByRole('cell',{name:'Product B',exact:true}).waitFor();
+  await productList.getByRole('button',{name:'Product B',exact:true}).waitFor();
   // Restore the previous page-size expectation of the existing editor test.
   assert.equal(await productList.getByLabel('每页条数',{exact:true}).inputValue(),'20');
  }
@@ -274,29 +288,32 @@ try{
  assert.equal(merchantOptionsResponse.status(),isV2?200:503,'merchant options HTTP status');
  if(isV2){const d=(await merchantOptionsResponse.json()).data;assert.ok(d.items.some(i=>i.value==='ci-shop-a'),'merchant options contain the expected tenant');}
  const editor=admin.getByTestId('catalog-editor');
+ const editorTab=name=>editor.getByRole('tab',{name,exact:true}).click();
  await editor.getByRole('heading',{name:'新增商品',exact:true}).waitFor();
  assert.equal(await admin.locator('.ant-drawer,.ant-modal').count(),0);
  if(isV2){
-  const tenantCategories=admin.waitForResponse(r=>{const u=new URL(r.url());return u.pathname.endsWith('/admin/products/v2/drafts/options')&&u.searchParams.get('kind')==='merchant_category'&&u.searchParams.get('merchant_public_id')==='ci-shop-a';});
   const tenantBrands=admin.waitForResponse(r=>{const u=new URL(r.url());return u.pathname.endsWith('/admin/products/v2/drafts/options')&&u.searchParams.get('kind')==='brand'&&u.searchParams.get('merchant_public_id')==='ci-shop-a';});
   await editor.getByRole('combobox',{name:'所属商家',exact:true}).selectOption('ci-shop-a');
-  assert.equal((await tenantCategories).status(),200,'tenant category options HTTP status');
   assert.equal((await tenantBrands).status(),200,'tenant brand options HTTP status');
-  await editor.getByRole('combobox',{name:'商家分类',exact:true}).selectOption('101');
-  await editor.getByRole('combobox',{name:'平台三级分类',exact:true}).selectOption('703');
+  await editor.getByRole('combobox',{name:'商品分类',exact:true}).selectOption('703');
   await editor.getByRole('combobox',{name:'品牌',exact:true}).selectOption('801');
   await editor.getByLabel('商品名称',{exact:true}).fill('Browser draft product');
+  await editorTab('规格库存');
   await editor.getByLabel('SKU编码 1',{exact:true}).fill('BROWSER-DRAFT-A');
   await editor.getByLabel('目录价格 1',{exact:true}).fill('12.50');
   await editor.getByRole('button',{name:'增加 SKU',exact:true}).click();
   await editor.getByLabel('SKU编码 2',{exact:true}).fill('BROWSER-DRAFT-B');
   await editor.getByLabel('目录价格 2',{exact:true}).fill('999999999999.99');
-  await editor.getByRole('button',{name:'填写扩展资料',exact:true}).click();
-  await editor.getByLabel('SPU编码',{exact:true}).fill('BROWSER-SPU-DRAFT');
-  await editor.getByLabel('商品条码',{exact:true}).fill('0012345');
-  await editor.getByRole('button',{name:'增加参数',exact:true}).click();
-  await editor.getByLabel('参数名称 1',{exact:true}).fill('净含量');
-  await editor.getByLabel('参数值 1',{exact:true}).fill('500g');
+  await editorTab('基础信息');
+  assert.equal(await editor.getByText('商品扩展资料',{exact:true}).count(),0);
+  assert.equal(await editor.getByRole('button',{name:'填写扩展资料',exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('SPU编码',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('商品条码',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('搜索关键词',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('生产商',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('售后保障摘要',{exact:true}).count(),0);
+  assert.equal(await editor.getByRole('button',{name:'增加参数',exact:true}).count(),0);
+  await editorTab('规格库存');
   await editor.getByRole('button',{name:'填写规格及物理属性',exact:true}).click();
   await editor.getByRole('button',{name:'增加规格组',exact:true}).click();
   await editor.getByLabel('规格组名称 1',{exact:true}).fill('颜色');
@@ -319,7 +336,8 @@ try{
   await editor.getByRole('button',{name:'应用至选中 SKU',exact:true}).click();
   assert.equal(await editor.getByLabel('目录价格 1',{exact:true}).inputValue(),'12.50');
   assert.equal(await editor.getByLabel('目录价格 2',{exact:true}).inputValue(),'999999999999.99');
-  await editor.getByRole('button',{name:'管理商品图片',exact:true}).click();
+  await editorTab('基础信息');
+  await editor.getByLabel('上传主图',{exact:true}).waitFor();
   // Observe the actual browser fetch at its call site, not an inspector cache
   // or a synthetic response. Record only non-sensitive metadata, never body bytes.
   await admin.evaluate(()=>{
@@ -352,48 +370,34 @@ try{
     throw err;
    }
   }
-  const mediaRoot=editor.getByLabel('选择本地商品图片',{exact:true});
-  const cover=editor.getByRole('combobox',{name:'商品主图',exact:true});
-  const resourceKeys=()=>cover.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value).filter(Boolean));
-  await editor.getByText('商家资源 0 张',{exact:true}).waitFor();
-  const uploadFixture=async (name,expectedCount)=>{
-   const before=await resourceKeys();
-   assert.equal(before.length,expectedCount-1);
-   await mediaRoot.setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,name));
+  const uploadFixture=async (label,name)=>{
+   const input=editor.getByLabel(label,{exact:true});
    const since=await imageHttpCount();
-   const selected=await mediaRoot.evaluate(el=>({type:el.files[0]?.type,size:el.files[0]?.size}));
-   assert.equal(selected.type,name.endsWith('.png')?'image/png':'image/jpeg');
-   assert.ok(selected.size>0&&selected.size<=2097152);
-   const uploadButton=editor.getByRole('button',{name:'上传图片',exact:true});
-   await uploadButton.waitFor({state:'visible'});
-   await uploadButton.click();
+   await input.setInputFiles(join(process.env.VALUE_CI_IMAGE_FIXTURE_DIR,name));
    await waitImageHttp(since,'/images/upload','POST');
-   // Chromium may evict inspector response bodies during long full-page sessions.
-   // The actual app must consume the response and refresh the authorized resource list.
-   await editor.getByText('图片已上传至商家资源库，请选择关联位置',{exact:true}).waitFor();
-   await editor.getByText('商家资源 '+expectedCount+' 张',{exact:true}).waitFor();
-   const after=await resourceKeys();
-   assert.equal(after.length,expectedCount);
-   assert.ok(before.every(k=>after.includes(k)),'previously registered resources remain listed');
-   const added=after.filter(k=>!before.includes(k));
-   assert.equal(added.length,1);
-   assert.match(added[0],/^catalog-images\/[0-9a-f]{32}\.(jpg|png)$/);
-   assert.ok(added[0].endsWith(name.endsWith('.png')?'.png':'.jpg'));
-   return added[0];
   };
-  const imageA=await uploadFixture('front.png',1);
-  const imageB=await uploadFixture('side.jpg',2);
-  const beforeCover=await imageHttpCount();
-  await cover.selectOption(imageA);
-  await waitImageHttp(beforeCover,'/images/content','GET',imageA);
+  await uploadFixture('上传主图','front.png');
   await editor.getByTestId('catalog-image-preview').waitFor();
   await editor.getByTestId('catalog-image-preview').evaluate(img=>img.decode());
   assert.equal(await editor.getByTestId('catalog-image-preview').evaluate(img=>img.naturalWidth),32);
-  await editor.getByRole('combobox',{name:'添加轮播图',exact:true}).selectOption(imageA);
-  await editor.getByRole('combobox',{name:'添加轮播图',exact:true}).selectOption(imageB);
+  const imageA=await editor.getByTestId('catalog-image-preview').getAttribute('data-object-key');
+  assert.match(imageA,/^catalog-images\/[0-9a-f]{32}\.png$/);
+  await uploadFixture('上传轮播图','front.png');
+  await editor.getByLabel('轮播图 1 替代文字',{exact:true}).waitFor();
+  await uploadFixture('上传轮播图','side.jpg');
+  const imageB=await editor.locator('.catalog-image-tile img[data-object-key]').nth(2).getAttribute('data-object-key');
+  assert.match(imageB,/^catalog-images\/[0-9a-f]{32}\.jpg$/);
   await editor.getByRole('button',{name:'上移轮播图 2',exact:true}).click();
-  await editor.getByRole('combobox',{name:'添加详情图',exact:true}).selectOption(imageB);
-  await editor.getByRole('combobox',{name:'SKU 1 图片',exact:true}).selectOption(imageA);
+  await editorTab('商品详情');
+  await editor.getByLabel('商品详情',{exact:true}).click();
+  await editor.getByLabel('商品详情',{exact:true}).pressSequentially('详情说明');
+  await uploadFixture('插入详情图片','side.jpg');
+  await editor.locator('.catalog-detail-body img[data-object-key]').waitFor();
+  const detailKey=await editor.locator('.catalog-detail-body img[data-object-key]').getAttribute('data-object-key');
+  assert.match(detailKey,/^catalog-images\/[0-9a-f]{32}\.jpg$/);
+  await editorTab('规格库存');
+  await uploadFixture('上传SKU 1 图片','front.png');
+  await editorTab('基础信息');
   await editor.getByLabel('轮播图 1 替代文字',{exact:true}).fill('Side');
   if(process.env.VALUE_UI_EVIDENCE_DIR){
    for(const [width,height] of [[1280,800],[1440,900],[1920,1080]]){
@@ -410,40 +414,48 @@ try{
   const created=(await res.json()).data;
   assert.equal(created.revision,'1');
   const savedMedia=res.request().postDataJSON().media;
-  assert.deepEqual(savedMedia,{cover_key:imageA,gallery:[{object_key:imageB,alt_text:'Side'},{object_key:imageA,alt_text:null}],detail:[{object_key:imageB,alt_text:null}],sku_images:[{sku_code:'BROWSER-DRAFT-A',object_key:imageA}]});
+  assert.deepEqual(savedMedia,{cover_key:imageA,gallery:[{object_key:imageB,alt_text:'Side'},{object_key:imageA,alt_text:null}],detail:[{object_key:detailKey,alt_text:null}],sku_images:[{sku_code:'BROWSER-DRAFT-A',object_key:imageA}]});
+  assert.match(String(res.request().postDataJSON().detail_html||''),new RegExp(detailKey.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   await editor.getByRole('heading',{name:'编辑商品草稿',exact:true}).waitFor();
   await editor.getByLabel('商品名称',{exact:true}).waitFor();
   assert.equal(await editor.getByLabel('商品名称',{exact:true}).inputValue(),'Browser draft product');
+  assert.equal(await editor.getByText('商品扩展资料',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('售后保障摘要',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('参数值 1',{exact:true}).count(),0);
+  await editorTab('规格库存');
   assert.equal(await editor.getByLabel('目录价格 2',{exact:true}).inputValue(),'999999999999.99');
-  assert.equal(await editor.getByLabel('商品条码',{exact:true}).inputValue(),'0012345');
-  assert.equal(await editor.getByLabel('参数值 1',{exact:true}).inputValue(),'500g');
   assert.equal(await editor.getByLabel('SKU条码 1',{exact:true}).inputValue(),'000123');
   assert.equal(await editor.getByLabel('重量（克） 1',{exact:true}).inputValue(),'0');
   assert.equal(await editor.getByLabel('长度（毫米） 1',{exact:true}).inputValue(),'4294967295');
   assert.equal(await editor.getByRole('combobox',{name:'SKU 2 规格组 1',exact:true}).inputValue(),'1');
-  assert.equal(await editor.getByRole('combobox',{name:'商品主图',exact:true}).inputValue(),imageA);
-  assert.equal(await editor.getByRole('combobox',{name:'轮播图 1资源',exact:true}).inputValue(),imageB);
-  assert.equal(await editor.getByRole('combobox',{name:'SKU 1 图片',exact:true}).inputValue(),imageA);
+  await editorTab('基础信息');
+  assert.equal(await editor.getByTestId('catalog-image-preview').getAttribute('data-object-key'),imageA);
+  assert.equal(await editor.locator('.catalog-image-tile img[data-object-key]').nth(1).getAttribute('data-object-key'),imageB);
+  await editorTab('规格库存');
+  assert.equal(await editor.locator('.catalog-image-grid').last().locator('img[data-object-key]').first().getAttribute('data-object-key'),imageA);
+  await editorTab('基础信息');
   await editor.getByLabel('商品名称',{exact:true}).fill('Browser unsaved');
   admin.once('dialog',d=>d.dismiss());
   await editor.getByRole('button',{name:'取消',exact:true}).click();
   assert.equal(await editor.getByLabel('商品名称',{exact:true}).inputValue(),'Browser unsaved');
   admin.once('dialog',d=>d.accept());
   await editor.getByRole('button',{name:'取消',exact:true}).click();
-  await admin.getByRole('cell',{name:'Product A',exact:true}).waitFor();
+  await admin.getByRole('button',{name:'Product A',exact:true}).waitFor();
   assert.equal(await admin.getByLabel('每页条数',{exact:true}).inputValue(),'20');
-  await admin.getByRole('button',{name:'商品草稿',exact:true}).click();
+  await admin.getByRole('button',{name:'更多操作',exact:true}).click();
+  await admin.getByRole('menuitem',{name:'商品草稿',exact:true}).click();
   await admin.getByRole('cell',{name:'Browser draft product',exact:true}).waitFor();
   await admin.getByRole('button',{name:'继续编辑草稿 '+created.draft_id,exact:true}).click();
   await editor.getByLabel('商品名称',{exact:true}).waitFor();
   assert.equal(await editor.getByLabel('商品名称',{exact:true}).inputValue(),'Browser draft product');
+  await editorTab('规格库存');
   await editor.getByLabel('SKU编码 1',{exact:true}).fill('BROWSER-DRAFT-A-EDIT');
   await editor.getByLabel('规格值 1.1',{exact:true}).fill('深红');
   const extendedResponse=admin.waitForResponse(r=>r.url().endsWith('/api/v1/admin/products/v2/drafts/save')&&r.request().method()==='POST');
   await editor.getByRole('button',{name:'保存草稿',exact:true}).click();
   const extended=await extendedResponse;assert.equal(extended.status(),200);
   const sent=extended.request().postDataJSON();
-  assert.equal(sent.attributes.barcode,'0012345');
+  assert.equal(sent.attributes,undefined);
   assert.equal(sent.specifications.sku_details[0].sku_code,'BROWSER-DRAFT-A-EDIT');
   assert.equal(sent.specifications.sku_details[0].selections[0].value_label,'深红');
   assert.equal(sent.specifications.sku_details[0].length_mm,'4294967295');
@@ -457,7 +469,9 @@ try{
   await admin.getByRole('button',{name:'编辑商品',exact:true}).click();
   await editor.getByLabel('商品名称',{exact:true}).waitFor();
   assert.equal(await editor.getByLabel('商品名称',{exact:true}).inputValue(),'Product A');
+  await editorTab('规格库存');
   assert.equal(await editor.getByLabel('SKU编码 1',{exact:true}).inputValue(),'SKU-A-DETAIL');
+  await editorTab('基础信息');
   const legacyPreview=editor.getByTestId('catalog-image-preview');
   await legacyPreview.waitFor();
   await legacyPreview.evaluate(img=>img.decode());
@@ -465,17 +479,21 @@ try{
   assert.equal(await legacyPreview.evaluate(img=>img.naturalHeight),800);
   if(process.env.VALUE_UI_EVIDENCE_DIR)await admin.screenshot({path:join(process.env.VALUE_UI_EVIDENCE_DIR,'admin-historical-image-preview.png'),animations:'disabled',fullPage:true});
   checks+=2;
-  assert.equal(await editor.getByLabel('SPU编码',{exact:true}).inputValue(),'BROWSER-LIVE-SPU');
-  assert.equal(await editor.getByLabel('商品条码',{exact:true}).inputValue(),'00012345');
-  assert.equal(await editor.getByLabel('生产商',{exact:true}).inputValue(),'Browser manufacturer');
-  assert.equal(await editor.getByLabel('参数名称 1',{exact:true}).inputValue(),'Capacity');
-  assert.equal(await editor.getByLabel('参数值 1',{exact:true}).inputValue(),'500g');
+  assert.equal(await editor.getByLabel('SPU编码',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('商品条码',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('生产商',{exact:true}).count(),0);
+  assert.equal(await editor.getByText('商品扩展资料',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('售后保障摘要',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('参数名称 1',{exact:true}).count(),0);
+  assert.equal(await editor.getByLabel('参数值 1',{exact:true}).count(),0);
+  await editorTab('规格库存');
   assert.equal(await editor.getByLabel('规格组名称 1',{exact:true}).inputValue(),'Size');
   assert.equal(await editor.getByLabel('规格值 1.1',{exact:true}).inputValue(),'Small');
   assert.equal(await editor.getByLabel('SKU条码 1',{exact:true}).inputValue(),'000201');
   assert.equal(await editor.getByLabel('重量（克） 1',{exact:true}).inputValue(),'0');
   assert.equal(await editor.getByLabel('长度（毫米） 1',{exact:true}).inputValue(),'4294967295');
   assert.equal(await editor.getByRole('combobox',{name:'SKU 1 规格组 1',exact:true}).inputValue(),'0');
+  await editorTab('基础信息');
   await editor.getByLabel('副标题',{exact:true}).fill('Browser edited draft');
   const editedResponse=admin.waitForResponse(r=>r.url().endsWith('/api/v1/admin/products/v2/drafts/save')&&r.request().method()==='POST');
   await editor.getByRole('button',{name:'保存草稿',exact:true}).click();
@@ -488,17 +506,18 @@ try{
   await editor.getByRole('heading',{name:'编辑商品草稿',exact:true}).waitFor();
   await editor.getByLabel('副标题',{exact:true}).waitFor();
   assert.equal(await editor.getByLabel('副标题',{exact:true}).inputValue(),'Browser edited draft');
-  assert.equal(await editor.getByLabel('商品条码',{exact:true}).inputValue(),'00012345');
+  assert.equal(await editor.getByLabel('商品条码',{exact:true}).count(),0);
+  await editorTab('规格库存');
   assert.equal(await editor.getByLabel('长度（毫米） 1',{exact:true}).inputValue(),'4294967295');
   await editor.getByRole('button',{name:'返回商品列表',exact:true}).click();
-  await admin.getByRole('cell',{name:'Product A',exact:true}).waitFor();
+  await admin.getByRole('button',{name:'Product A',exact:true}).waitFor();
   assert.equal(await admin.getByRole('cell',{name:'Browser draft product',exact:true}).count(),0);
   checks+=19;
  }else{
   await editor.getByText('商品草稿服务暂不可用（数据库或接口未就绪）',{exact:true}).waitFor();
   assert.equal(await editor.getByRole('button',{name:'保存草稿',exact:true}).count(),0);
   await editor.getByRole('button',{name:'返回商品列表',exact:true}).click();
-  await admin.getByRole('cell',{name:'Product A',exact:true}).waitFor();checks++;
+  await admin.getByRole('button',{name:'Product A',exact:true}).waitFor();checks++;
  }
  await list(admin,'商家管理','商家列表','merchants','merchants-2','Shop A');
  assert.equal(await admin.getByRole('cell',{name:'Shop B',exact:true}).count(),1);
@@ -525,10 +544,10 @@ try{
  await list(admin,'商品与供应链','供应链商品映射','products','products-5','ci-external-b');
  await list(admin,'商品与供应链','供应链同步草稿','products','products-6','CI Supply B');
  await list(admin,'商品与供应链','供应链操作审计','products','products-7','停用供应商');
- await list(admin,'贡献值管理','账户列表','contribution','contribution-1','ci-shop-a');
+ await list(admin,'消费值管理','账户列表','contribution','contribution-1','ci-shop-a');
  assert.equal(await admin.getByRole('cell',{name:'ci-no-role',exact:true}).count(),1);
- await admin.getByLabel('贡献值主体筛选',{exact:true}).waitFor();
- await admin.getByRole('button',{name:/查看贡献值账户 /}).first().click();
+ await admin.getByLabel('消费值主体筛选',{exact:true}).waitFor();
+ await admin.getByRole('button',{name:/查看消费值账户 /}).first().click();
  const contrib=admin.getByTestId('contribution-detail');
  await contrib.getByText('最近流水',{exact:true}).waitFor();
  await contrib.getByText('可执行资金',{exact:true}).waitFor();
@@ -541,10 +560,10 @@ try{
  }
  await admin.getByRole('button',{name:'返回账户列表',exact:true}).click();
  await contrib.waitFor({state:'detached'});checks++;
- await list(admin,'贡献值管理','流水记录','contribution','contribution-2','ci-shop-b');
- await list(admin,'代金券管理','代金券账户','vouchers','vouchers-1','ci-shop-a');
- await admin.getByLabel('代金券主体筛选',{exact:true}).waitFor();
- await admin.getByRole('button',{name:/查看代金券账户 /}).first().click();
+ await list(admin,'消费值管理','流水记录','contribution','contribution-2','ci-shop-b');
+ await list(admin,'消费券管理','消费券账户','vouchers','vouchers-1','ci-shop-a');
+ await admin.getByLabel('消费券主体筛选',{exact:true}).waitFor();
+ await admin.getByRole('button',{name:/查看消费券账户 /}).first().click();
  const voucher=admin.getByTestId('voucher-detail');
  await voucher.getByText('生命周期草稿',{exact:true}).waitFor();
  if(process.env.VALUE_UI_EVIDENCE_DIR){
@@ -554,10 +573,10 @@ try{
   }
   await admin.setViewportSize({width:1280,height:800});
  }
- await admin.getByRole('button',{name:'返回代金券列表',exact:true}).click();
+ await admin.getByRole('button',{name:'返回消费券列表',exact:true}).click();
  await voucher.waitFor({state:'detached'});checks++;
- await list(admin,'代金券管理','派发计划草稿','vouchers','vouchers-2','ci-read-batch');
- await list(admin,'代金券管理','生命周期草稿','vouchers','vouchers-3','ci-no-role');
+ await list(admin,'消费券管理','派发计划草稿','vouchers','vouchers-2','ci-read-batch');
+ await list(admin,'消费券管理','生命周期草稿','vouchers','vouchers-3','ci-no-role');
  await list(admin,'服务商与职级','服务商列表','providers','providers-1','ci-merchant-user');
  await admin.getByLabel('服务商状态筛选',{exact:true}).waitFor();
  await admin.getByRole('button',{name:/查看服务商详情 /}).first().click();
@@ -764,10 +783,10 @@ try{
  await list(page,'商品管理','供应链商品映射','products','products-5','ci-external-'+own.toLowerCase(),'ci-external-'+other.toLowerCase());
  await list(page,'商品管理','供应链同步草稿','products','products-6','CI Supply '+own,'CI Supply '+other);
  await list(page,'商品管理','供应链操作审计','products','products-7',own==='A'?'创建同步草稿':'停用供应商','CI Supply '+other);
- await list(page,'贡献值管理','账户记录','contribution','contribution-1','ci-shop-'+own.toLowerCase(),'ci-shop-'+other.toLowerCase());
- await list(page,'贡献值管理','流水明细','contribution','contribution-2','ci-shop-'+own.toLowerCase(),'ci-shop-'+other.toLowerCase());
- await list(page,'代金券管理','代金券账户','vouchers','vouchers-1','ci-shop-'+own.toLowerCase(),'ci-shop-'+other.toLowerCase());
- await list(page,'代金券管理','生命周期草稿','vouchers','vouchers-2',own==='A'?'11':'12',own==='A'?'12':'11');
+ await list(page,'消费值管理','账户记录','contribution','contribution-1','ci-shop-'+own.toLowerCase(),'ci-shop-'+other.toLowerCase());
+ await list(page,'消费值管理','流水明细','contribution','contribution-2','ci-shop-'+own.toLowerCase(),'ci-shop-'+other.toLowerCase());
+ await list(page,'消费券管理','消费券账户','vouchers','vouchers-1','ci-shop-'+own.toLowerCase(),'ci-shop-'+other.toLowerCase());
+ await list(page,'消费券管理','生命周期草稿','vouchers','vouchers-2',own==='A'?'11':'12',own==='A'?'12':'11');
  assert.equal(await page.getByRole('cell',{name:'草稿（未执行）',exact:true}).count(),1);
  await list(page,'让利打赏','让利配置草稿','reward','reward-1','ci-concession-'+own.toLowerCase(),'ci-concession-'+other.toLowerCase());
  await list(page,'让利打赏','打赏意图草稿','reward','reward-2','CI-ORDER-'+own,'CI-ORDER-'+other);
@@ -784,8 +803,11 @@ try{
  assert.equal(await page.getByRole('cell',{name:'待审核',exact:true}).count(),1);
  await list(page,'财务中心','未验证对账草稿','finance','finance-2',own==='A'?'0.00':'31.49',own==='A'?'CI-ORDER-B':'CI-ORDER-A');
  assert.equal(await page.getByRole('cell',{name:'草稿（未执行）',exact:true}).count(),own==='A'?2:1);
- assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+ assert.match(await page.evaluate(()=>sessionStorage.getItem('ve-merchant-session-token')||localStorage.getItem('ve-merchant-session-token')||''),/^[a-f0-9]{64}$/);
+ assert.equal(/[?&#](access_token|token)=/.test(page.url()),false);
  await page.reload();
+ await page.getByRole('button',{name:'退出登录',exact:true}).waitFor();
+ await page.getByRole('button',{name:'退出登录',exact:true}).click();
  await page.getByRole('button',{name:'登录',exact:true}).waitFor();
  checks++;
  await page.close();

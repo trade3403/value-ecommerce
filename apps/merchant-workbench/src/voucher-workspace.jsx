@@ -1,18 +1,20 @@
+import {formatUtcTime,isTimeField} from './datetime.mjs';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Button,Card,Descriptions,Space,Spin,Table,Tag} from 'antd';
 import {api} from './api.mjs';
 import {parseVoucherRoute,voucherRoute} from './ledger-route.mjs';
+import {financeLabel,voucherKindLabel,voucherStateLabel} from './display-labels.mjs';
 
-const messageFor=e=>e.status===401?'登录凭据错误或会话已失效':e.status===403?'没有访问权限':e.status===422?'请核对输入信息':e.status===503?'代金券资料暂不可用':'服务暂不可用，请稍后重试';
-const ownerLabel=v=>({user:'用户',merchant:'商家'}[v]??String(v??'—'));
-const kindLabel=v=>({dispatch:'派发意图',release:'释放意图',ownership:'确权意图',redeem:'核销意图',destroy:'销毁意图'}[v]??String(v??'—'));
+const messageFor=e=>e.status===401?'登录凭据错误或会话已失效':e.status===403?'没有访问权限':e.status===422?'请核对输入信息':e.status===503?'消费券资料暂不可用':'服务暂不可用，请稍后重试';
+const ownerLabel=v=>financeLabel(v);
+const kindLabel=v=>voucherKindLabel(v);
 const OWNER_OPTS=['','user','merchant'];
 
 export function VoucherWorkspace({token,onExpired,portal='admin'}){
  const [route,setRoute]=useState(()=>parseVoucherRoute(location.hash)||{id:null,page:1,size:10,owner_type:''});
  const go=useCallback((next,replace=false)=>{history[replace?'replaceState':'pushState'](null,'',next);setRoute(parseVoucherRoute(location.hash)||{id:null,page:1,size:10,owner_type:''});},[]);
  useEffect(()=>{if(!parseVoucherRoute(location.hash))go(voucherRoute(null,1,10,''),true);const sync=()=>setRoute(parseVoucherRoute(location.hash)||{id:null,page:1,size:10,owner_type:''});window.addEventListener('hashchange',sync);window.addEventListener('popstate',sync);return()=>{window.removeEventListener('hashchange',sync);window.removeEventListener('popstate',sync);};},[go]);
- if(route.invalid)return <Card title="代金券账户"><Alert type="error" showIcon message="账户编号无效"/><Button aria-label="返回代金券列表" onClick={()=>go(voucherRoute(null,route.page,route.size,route.owner_type))}>返回列表</Button></Card>;
+ if(route.invalid)return <Card title="消费券账户"><Alert type="error" showIcon message="账户编号无效"/><Button aria-label="返回消费券列表" onClick={()=>go(voucherRoute(null,route.page,route.size,route.owner_type))}>返回列表</Button></Card>;
  if(route.id)return <AccountDetail id={route.id} token={token} onExpired={onExpired} portal={portal} onBack={()=>go(voucherRoute(null,route.page,route.size,route.owner_type))}/>;
  return <AccountList route={route} token={token} onExpired={onExpired} portal={portal} onOpen={(id,page,size,owner)=>go(voucherRoute(id,page,size,owner))} onPage={(page,size,owner)=>go(voucherRoute(null,page,size,owner),true)}/>;
 }
@@ -24,10 +26,10 @@ function AccountList({route,token,onExpired,portal,onOpen,onPage}){
   const q=portal+'/voucher-accounts?page='+page+'&page_size='+size+(portal==='admin'&&owner?'&owner_type='+encodeURIComponent(owner):'');
   api(q,{token,signal:ctrl.signal}).then(d=>{if(ctrl.signal.aborted)return;if(!Array.isArray(d.items)||!Number.isSafeInteger(d.total)||d.total<0)throw new Error('INVALID_LIST');setTotal(d.total);setRows(d.items);}).catch(e=>{if(!ctrl.signal.aborted){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}}).finally(()=>{if(!ctrl.signal.aborted)setBusy(false);});
   return()=>ctrl.abort();},[token,page,size,owner,refresh,onExpired,portal]);
- const columns=[{title:'账户编号',dataIndex:'account_id'},{title:'主体类型',dataIndex:'owner_type',render:ownerLabel},{title:'主体编号',dataIndex:'owner_public_id'},{title:'余额（内部单位）',dataIndex:'balance_units'},{title:'创建时间',dataIndex:'created_at'},{title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'查看代金券账户 '+r.account_id} onClick={()=>onOpen(r.account_id,page,size,owner)}>查看详情</Button>}];
- return <Card title="代金券账户" extra={<Space><Tag color="green">真实 API</Tag><Button aria-label="刷新" autoInsertSpace={false} disabled={busy} onClick={()=>setRefresh(x=>x+1)}>刷新</Button></Space>}>
-  <Alert type="info" showIcon style={{marginBottom:12}} message="代金券账户与生命周期草稿只读。不代表已派发、可核销或可兑换金额。"/>
-  {portal==='admin'&&<Space wrap style={{marginBottom:12}}><label>主体筛选 <select aria-label="代金券主体筛选" value={owner} disabled={busy} onChange={e=>onPage(1,size,e.target.value)}>{OWNER_OPTS.map(s=><option key={s||'all'} value={s}>{s?ownerLabel(s):'全部'}</option>)}</select></label></Space>}
+ const columns=[{title:'账户编号',dataIndex:'account_id'},{title:'主体类型',dataIndex:'owner_type',render:ownerLabel},{title:'主体编号',dataIndex:'owner_public_id'},{title:'余额（内部单位）',dataIndex:'balance_units'},{title:'创建时间',dataIndex:'created_at',render:formatUtcTime},{title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'查看消费券账户 '+r.account_id} onClick={()=>onOpen(r.account_id,page,size,owner)}>查看详情</Button>}];
+ return <Card title="消费券账户" extra={<Space><Tag color="green">真实 API</Tag><Button aria-label="刷新" autoInsertSpace={false} disabled={busy} onClick={()=>setRefresh(x=>x+1)}>刷新</Button></Space>}>
+  <Alert type="info" showIcon style={{marginBottom:12}} message="消费券账户只读。余额按内部单位记账，不代表可以抵扣订单现金。"/>
+  {portal==='admin'&&<Space wrap style={{marginBottom:12}}><label>主体筛选 <select aria-label="消费券主体筛选" value={owner} disabled={busy} onChange={e=>onPage(1,size,e.target.value)}>{OWNER_OPTS.map(s=><option key={s||'all'} value={s}>{s?ownerLabel(s):'全部'}</option>)}</select></label></Space>}
   {error&&<Alert type="error" showIcon message={error}/>}
   <Table scroll={{x:'max-content'}} rowKey="account_id" loading={busy} columns={columns} dataSource={rows} pagination={false}/>
   <Space wrap style={{marginTop:16}}><span data-testid="page-summary">第 {page} 页 · 共 {total} 条</span><Button aria-label="上一页" disabled={busy||page===1} onClick={()=>onPage(page-1,size,owner)}>上一页</Button><Button aria-label="下一页" disabled={busy||page>=Math.min(10000,Math.ceil(total/size)||1)} onClick={()=>onPage(page+1,size,owner)}>下一页</Button><label>每页 <select aria-label="每页条数" value={size} disabled={busy} onChange={e=>onPage(1,Number(e.target.value),owner)}>{[10,20,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select> 条</label></Space>
@@ -37,16 +39,16 @@ function AccountList({route,token,onExpired,portal,onOpen,onPage}){
 function AccountDetail({id,token,onExpired,portal,onBack}){
  const [data,setData]=useState(null),[error,setError]=useState('');
  useEffect(()=>{const ctrl=new AbortController();api(portal+'/voucher-accounts/detail?account_id='+encodeURIComponent(id),{token,signal:ctrl.signal}).then(d=>{if(!ctrl.signal.aborted)setData(d);}).catch(e=>{if(!ctrl.signal.aborted){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}});return()=>ctrl.abort();},[id,token,onExpired,portal]);
- return <Card title="代金券账户详情" extra={<Button aria-label="返回代金券列表" onClick={onBack}>返回列表</Button>} data-testid="voucher-detail">
-  <Alert type="info" showIcon style={{marginBottom:12}} message="只读。redeemable / funds_executable 恒为否；生命周期意图保持 draft。"/>
+ return <Card title="消费券账户详情" extra={<Button aria-label="返回消费券列表" onClick={onBack}>返回列表</Button>} data-testid="voucher-detail">
+  <Alert type="info" showIcon style={{marginBottom:12}} message="只读。这里只展示消费券账户和记录，不代表可以抵扣订单现金。"/>
   {error?<Alert type="error" message={error}/>:!data?<Spin/>:<>
    <Descriptions bordered size="small" column={2} items={[
     {key:'id',label:'账户编号',children:data.account.account_id},{key:'owner',label:'主体',children:ownerLabel(data.account.owner_type)+' · '+data.account.owner_public_id},
     {key:'balance',label:'余额（内部单位）',children:data.account.balance_units},{key:'redeem',label:'可核销',children:data.redeemable?'是':'否'}
    ]}/>
-   {data.truncated&&<Alert type="warning" style={{marginTop:12}} message="部分意图未显示（最多100条）"/>}
-   <h3>生命周期草稿</h3>
-   <Table size="small" rowKey="id" pagination={false} dataSource={data.intents} columns={[{title:'意图',dataIndex:'event_kind',render:kindLabel},{title:'计划数量',dataIndex:'planned_units'},{title:'状态',dataIndex:'state'},{title:'时间',dataIndex:'created_at'}]} locale={{emptyText:'暂无草稿意图'}}/>
+   {data.truncated&&<Alert type="warning" style={{marginTop:12}} message="部分记录未显示（最多100条）"/>}
+   <h3>消费券记录</h3>
+   <Table size="small" rowKey="id" pagination={false} dataSource={data.intents} columns={[{title:'类型',dataIndex:'event_kind',render:kindLabel},{title:'计划数量',dataIndex:'planned_units'},{title:'状态',dataIndex:'state',render:voucherStateLabel},{title:'时间',dataIndex:'created_at',render:formatUtcTime}]} locale={{emptyText:'暂无消费券记录'}}/>
   </>}
  </Card>;
 }

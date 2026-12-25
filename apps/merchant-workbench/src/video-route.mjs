@@ -5,9 +5,29 @@ export function parseVideoRoute(hash){
  const [path,query='']=String(hash).split('?');
  if(path!=='#/videos'&&!path.startsWith('#/videos/'))return null;
  const params=new URLSearchParams(query),page=pageNum(params.get('page')),size=pageSize(params.get('size'));
- if(path==='#/videos')return {id:null,page,size};
+ const filters={};
+ const status=params.get('status');
+ const keyword=params.get('keyword');
+
+ if(['draft','pending_review','approved','published',
+     'rejected','unpublished'].includes(status)){
+   filters.status=status;
+ }
+
+ if(keyword&&[...keyword].length<=160){
+   filters.keyword=keyword;
+ }
+
+ if(params.get('view')==='reviews'){
+   filters.view='reviews';
+ }
+
+ if(path==='#/videos'){
+   return {id:null,page,size,...filters};
+ }
+ if(path==='#/videos/new')return {id:null,page,size,create:true,...filters};
  const id=path.slice('#/videos/'.length);
- return {id:validId(id)?id:null,page,size,invalid:!validId(id)};
+ return {id:validId(id)?id:null,page,size,invalid:!validId(id),...filters};
 }
 export function videoRoute(id=null,page=1,size=10){
  if(id!==null&&!validId(id))throw Error('INVALID_VIDEO_ID');

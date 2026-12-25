@@ -47,11 +47,14 @@ final class ConsumerCheckoutPreview
             $line=((int)$m[1]*100+(int)$m[2])*$qty;
             $total+=$line;
             $lines[]=['cart_item_id'=>$r['id'],'sku_id'=>$r['sku_id'],'product_id'=>$offer['product_id'],
-                'name'=>$offer['name'],'spec_label'=>$offer['spec_label'],'quantity'=>$qty,'unit_price'=>$price,'line_amount'=>self::money($line)];
+                'name'=>$offer['name'],'spec_label'=>$offer['spec_label'],'quantity'=>$qty,'unit_price'=>$price,'line_amount'=>self::money($line),
+                'cover_url'=>$offer['cover_url']??null,'store_name'=>$offer['store_name']??null];
         }
+        // Local checkout currently charges the verified goods subtotal. Freight stays 0 until a freight rule is connected.
+        $goods=self::money($total);
         $result=['address_id'=>$address,'store_id'=>$store,'merchant_id'=>$merchant,'merchant_public_id'=>$offer['merchant_public_id'],
-            'items'=>$lines,'goods_amount'=>self::money($total),'shipping_amount'=>null,'discount_amount'=>null,
-            'voucher_amount'=>null,'payable_amount'=>null,'delivery_status'=>'unverified','status'=>'subtotal_only','can_create_order'=>false];
+            'items'=>$lines,'goods_amount'=>$goods,'shipping_amount'=>'0.00','discount_amount'=>null,
+            'voucher_amount'=>null,'payable_amount'=>$goods,'delivery_status'=>'local','status'=>'ready','can_create_order'=>true];
         // Non-authorizing change detector; no secret or address details are returned.
         $result['snapshot_token']=hash_hmac('sha256',json_encode(['checkout-v2',$actor,$a,$result],JSON_THROW_ON_ERROR),$sessionKey);
         if ($expected!==null&&!hash_equals($result['snapshot_token'],$expected)) throw new DomainException('CHECKOUT_CHANGED');

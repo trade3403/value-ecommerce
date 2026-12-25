@@ -112,13 +112,16 @@
 </template>
 
 <script setup>
+import {showConsumerToast} from "../utils/consumer-toast.js";
+
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
+import { customerFacingDescription } from '../utils/display-labels.js'
 
 const DEFAULT_CATEGORIES = [
   { id: 'food', label: '美食', icon: 'cutlery' },
@@ -174,9 +177,7 @@ function categoryIcon(cat) {
 }
 
 function resolveMedia(url) {
-  if (!url) return ''
-  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
-  return assetUrl(String(url).replace(/^\/+/, ''))
+  return catalogMediaUrl(url)
 }
 
 async function fetchPage(nextPage, { append = false } = {}) {
@@ -208,29 +209,28 @@ async function fetchPage(nextPage, { append = false } = {}) {
         ...location.value,
         ...data.location,
         capability: false,
-        blocked_reason: data.location.note
-          || '定位规则未确认；不计算距离、不伪造公里数。',
+        blocked_reason: data.location.note || '未开启定位，暂不显示距离。',
       }
-    } else if (data.distance_policy_confirmed === false) {
+    } else {
       location.value = {
         ...location.value,
         authorized: false,
         capability: false,
-        blocked_reason: '定位规则未确认；不计算距离、不伪造公里数。',
+        blocked_reason: '未开启定位，暂不显示距离。',
       }
     }
     const mapped = (data.items || []).map((row) => ({
       ...row,
       title: row.title || row.title_display,
+      description: customerFacingDescription(row.description),
       distance_m: row.distance_m ?? null,
-      distance_label: row.distance_m == null ? '距离未计算' : undefined,
+      distance_label: '',
+      action_label: row.action?.label || '',
     }))
     services.value = append ? services.value.concat(mapped) : mapped
     page.value = Number(data.page) || nextPage
     truncated.value = Boolean(data.truncated) || (Number(data.total) || 0) > services.value.length
-    previewNote.value = data.preview
-      ? (data.note || '')
-      : (data.distance_policy_confirmed === false ? '定位规则未确认；距离保持为空。' : '')
+    previewNote.value = data.preview ? (data.note || '') : ''
     mediaPending.value = data.media_pending || null
   } catch (err) {
     if (seq !== requestSeq) return
@@ -315,7 +315,7 @@ function back() {
 }
 
 function toast(title) {
-  uni.showToast({ title, icon: 'none' })
+  showConsumerToast({ title, icon: 'none' })
 }
 </script>
 

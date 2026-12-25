@@ -3,7 +3,7 @@
  * 不推断审核结论、不授予开店授权、不展示证照原文。
  */
 
-import { formatDisplayTime, onboardingStateLabel } from './display-labels.js'
+import { formatDisplayTime, merchantKindLabel, onboardingStateLabel } from './display-labels.js'
 
 function formatTime(value) {
   return formatDisplayTime(value, '')
@@ -63,12 +63,15 @@ export function mapOnboardingApplication(raw) {
     reviewed_at: raw.reviewed_at || null,
     identity_redacted: true,
     materials_summary: [
-      { label: '主体类型', value: raw.merchant_kind == null || raw.merchant_kind === '' ? '—' : String(raw.merchant_kind) },
+      { label: '主体类型', value: raw.merchant_kind == null || raw.merchant_kind === '' ? '—' : merchantKindLabel(raw.merchant_kind) },
       { label: '审核状态', value: reviewStatus ? onboardingStateLabel(reviewStatus) : '—' },
+      { label: '商家编号', value: raw.merchant_public_id == null || raw.merchant_public_id === '' ? '—' : String(raw.merchant_public_id) },
       { label: '证照材料', value: '不在此展示原文' },
     ],
     timeline,
-    notice: '仅展示本人已提交申请的记录状态；不授予商家角色，不视为开店授权。',
+    notice: reviewStatus === 'approved'
+      ? ('审核已通过。请用原账号登录商家工作台，商家编号 ' + (raw.merchant_public_id || '见上方') + '。')
+      : '仅展示本人已提交申请的记录状态；审核通过前不能发布商品。',
     action: {
       enabled: true,
       label: '返回入驻说明',

@@ -17,21 +17,36 @@ final class CatalogImageUpload
     private static function invalid(): never { throw new InvalidArgumentException('INVALID_IMAGE'); }
 
     /** Decode and re-encode a bounded still image; never persist the original. */
-    public static function normalize(string $bytes,string $mime): array
+    public static function normalize(string $bytes,string $mime,bool $allowWebp=false): array
     {
-        if (strlen($bytes)<1||strlen($bytes)>self::MAX_BYTES) self::invalid();
-        if (!in_array($mime,['image/jpeg','image/png'],true)) self::invalid();
+        if (strlen($bytes)<1||strlen($bytes)>self::MAX_BYTES) throw new InvalidArgumentException($allowWebp?'IMAGE_INPUT_SIZE':'INVALID_IMAGE');
+        $allowed=['image/jpeg','image/png'];
+        if ($allowWebp) $allowed[]='image/webp';
+        if (!in_array($mime,$allowed,true)) throw new InvalidArgumentException($allowWebp?'IMAGE_UNSUPPORTED_TYPE':'INVALID_IMAGE');
         if (!extension_loaded('gd')||!extension_loaded('fileinfo')) throw new \RuntimeException('Image decoder unavailable');
+        if ($mime==='image/webp'&&!function_exists('imagecreatefromwebp')) throw new \RuntimeException('Image decoder unavailable');
         $info=@getimagesizefromstring($bytes);
         $detected=(new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
-        if (!$info||$detected!==$mime||($info['mime']??null)!==$mime) self::invalid();
+        if ($allowWebp) {
+            $actualMime=$info['mime']??null;
+            if (!$info||!in_array($actualMime,$allowed,true)||$detected!==$actualMime) {
+                throw new InvalidArgumentException('IMAGE_MIME_MISMATCH');
+            }
+            $mime=$actualMime;
+            if ($mime==='image/webp'&&!function_exists('imagecreatefromwebp')) {
+                throw new \RuntimeException('Image decoder unavailable');
+            }
+        } elseif (!$info||$detected!==$mime||($info['mime']??null)!==$mime) {
+            self::invalid();
+        }
         [$w,$h]=$info;
-        if ($w<1||$h<1||$w>self::MAX_SIDE||$h>self::MAX_SIDE||$w*$h>self::MAX_PIXELS) self::invalid();
-        try {$im=@imagecreatefromstring($bytes);} catch (\Throwable $e) {self::invalid();}
-        if (!$im||imagesx($im)!==$w||imagesy($im)!==$h) self::invalid();
+        if ($w<1||$h<1||$w>self::MAX_SIDE||$h>self::MAX_SIDE||$w*$h>self::MAX_PIXELS) throw new InvalidArgumentException($allowWebp?'IMAGE_DIMENSIONS':'INVALID_IMAGE');
+        try {$im=@imagecreatefromstring($bytes);} catch (\Throwable $e) {throw new InvalidArgumentException($allowWebp?'IMAGE_DECODE_FAILED':'INVALID_IMAGE');}
+        if (!$im||imagesx($im)!==$w||imagesy($im)!==$h) throw new InvalidArgumentException($allowWebp?'IMAGE_DECODE_FAILED':'INVALID_IMAGE');
+        $storeMime=$mime==='image/webp'?'image/png':$mime;
         ob_start();
         try {
-            if ($mime==='image/png') {
+            if ($storeMime==='image/png') {
                 imagealphablending($im,false); imagesavealpha($im,true);
                 $ok=imagepng($im,null,6);
             } else $ok=imagejpeg($im,null,85);
@@ -39,8 +54,8 @@ final class CatalogImageUpload
         } finally {
             ob_end_clean(); imagedestroy($im);
         }
-        if (!$ok||!is_string($encoded)||strlen($encoded)<1||strlen($encoded)>self::MAX_BYTES) self::invalid();
-        return ['mime_type'=>$mime,'width_px'=>$w,'height_px'=>$h,'byte_size'=>strlen($encoded),'content_sha256'=>hash('sha256',$encoded),'bytes'=>$encoded];
+        if (!$ok||!is_string($encoded)||strlen($encoded)<1||strlen($encoded)>self::MAX_BYTES) throw new InvalidArgumentException($allowWebp?'IMAGE_ENCODE_FAILED':'INVALID_IMAGE');
+        return ['mime_type'=>$storeMime,'width_px'=>$w,'height_px'=>$h,'byte_size'=>strlen($encoded),'content_sha256'=>hash('sha256',$encoded),'bytes'=>$encoded];
     }
 
     private static function root(): string
@@ -225,9 +240,9 @@ final class CatalogImageUpload
         if (array_keys($query)!==['merchant_public_id']||!is_string($query['merchant_public_id'])||!preg_match('/\A[A-Za-z0-9_-]{1,36}\z/D',$query['merchant_public_id'])) self::invalid();
         self::q($db,'SELECT id FROM catalog_image_assets LIMIT 0');
         $root=self::root();
+        $image=self::normalize($bytes,$mime);
         $merchant=self::q($db,'SELECT CAST(id AS CHAR) FROM merchants WHERE public_id=? AND status=1 FOR UPDATE',[$query['merchant_public_id']])->fetchColumn();
         if ($merchant===false||($merchantScope!==null&&(string)$merchant!==$merchantScope)) throw new DomainException('NOT_FOUND');
-        $image=self::normalize($bytes,$mime);
         $hash=$image['content_sha256'];
         $prior=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM catalog_image_assets WHERE merchant_id=? AND content_sha256=? FOR UPDATE',[$merchant,$hash])->fetch();
         if ($prior) {
@@ -259,4 +274,167 @@ final class CatalogImageUpload
         // unreferenced orphan is safer than deleting a potentially committed asset.
         return $row+['replayed'=>false];
     }
+
+    public static function validObjectKey(?string $key): bool
+    {
+        return is_string($key)&&preg_match('/\Acatalog-images\/[0-9a-f]{32}\.(?:jpg|png)\z/D',$key)===1;
+    }
+
+    public static function registeredPlatform(PDO $db,string $key,bool $lock=false): array
+    {
+        if (!self::validObjectKey($key)) self::invalid();
+        $row=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM platform_catalog_image_assets WHERE object_key=?'.($lock?' FOR UPDATE':''),[$key])->fetch();
+        if (!$row) throw new DomainException('NOT_FOUND');
+        return $row;
+    }
+
+    /** Platform category images reuse the private catalog root; they are not merchant-owned. */
+    public static function storePlatform(PDO $db,string $actor,string $mime,string $bytes): array
+    {
+        if (!$db->inTransaction()) throw new \LogicException('Transaction required');
+        self::q($db,'SELECT id FROM platform_catalog_image_assets LIMIT 0');
+        $root=self::root();
+        $image=self::normalize($bytes,$mime,true);
+        $hash=$image['content_sha256'];
+        $prior=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM platform_catalog_image_assets WHERE content_sha256=? FOR UPDATE',[$hash])->fetch();
+        if ($prior) {
+            self::verify($root,$prior);
+            foreach (['width_px','height_px','byte_size'] as $field) $prior[$field]=(int)$prior[$field];
+            return $prior+['replayed'=>true];
+        }
+        $usage=self::q($db,'SELECT COUNT(*) AS n,COALESCE(SUM(byte_size),0) AS bytes FROM platform_catalog_image_assets')->fetch();
+        if ((int)$usage['n']>=500||(int)$usage['bytes']+$image['byte_size']>209715200) throw new DomainException('MEDIA_QUOTA_EXCEEDED');
+        $storeMime=$image['mime_type'];
+        $key='catalog-images/'.bin2hex(random_bytes(16)).($storeMime==='image/png'?'.png':'.jpg');
+        $path=self::path($root,$key);
+        self::write($path,$image['bytes']);
+        $row=['object_key'=>$key,'mime_type'=>$storeMime,'width_px'=>$image['width_px'],'height_px'=>$image['height_px'],'byte_size'=>$image['byte_size'],'content_sha256'=>$hash];
+        try {
+            self::verify($root,$row);
+            self::q($db,'INSERT INTO platform_catalog_image_assets(object_key,content_sha256,mime_type,width_px,height_px,byte_size,created_by) VALUES (?,?,?,?,?,?,?)',[$key,$hash,$storeMime,$image['width_px'],$image['height_px'],$image['byte_size'],$actor]);
+            self::q($db,"INSERT INTO platform_audit_event_records(actor_user_id,event_key,resource_kind,resource_reference,action_code,outcome_code,detail_hash,correlation_key) VALUES (?,?,'platform_catalog_image_asset',?,'upload_image','success',?,?)",[$actor,hash('sha256','platform-catalog-image:'.$key),$key,$hash,substr(hash('sha256',$key),0,32)]);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            throw $e;
+        }
+        return $row+['replayed'=>false];
+    }
+
+    public static function readPlatform(PDO $db,array $query): array
+    {
+        if (array_diff(array_keys($query),['id','object_key'])!==[]) self::invalid();
+        $hasId=array_key_exists('id',$query);
+        $hasKey=array_key_exists('object_key',$query);
+        if ($hasId===$hasKey) self::invalid();
+        self::q($db,'SELECT id FROM platform_catalog_image_assets LIMIT 0');
+        if ($hasId) {
+            $id=$query['id'];
+            if (!is_string($id)||!preg_match('/\A[1-9][0-9]{0,19}\z/D',$id)||(strlen($id)===20&&strcmp($id,'18446744073709551615')>0)) self::invalid();
+            $key=self::q($db,'SELECT icon_key FROM platform_catalog_categories WHERE id=CAST(? AS UNSIGNED)',[$id])->fetchColumn();
+            if (!is_string($key)||!self::validObjectKey($key)) throw new DomainException('NOT_FOUND');
+        } else {
+            $key=$query['object_key'];
+            if (!is_string($key)) self::invalid();
+        }
+        $row=self::registeredPlatform($db,$key);
+        return ['mime_type'=>$row['mime_type'],'bytes'=>self::checkedBytes($row)];
+    }
+
+    public static function categoryCover(PDO $db,string $id): array
+    {
+        if (!preg_match('/\A[1-9][0-9]{0,19}\z/D',$id)||(strlen($id)===20&&strcmp($id,'18446744073709551615')>0)) throw new \InvalidArgumentException('INVALID_REQUEST');
+        return self::readPlatform($db,['id'=>$id]);
+    }
+
+    public static function registeredHomeBanner(PDO $db,string $key,bool $lock=false): array
+    {
+        if (!self::validObjectKey($key)) self::invalid();
+        $row=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM home_banner_image_assets WHERE object_key=?'.($lock?' FOR UPDATE':''),[$key])->fetch();
+        if (!$row) throw new DomainException('NOT_FOUND');
+        return $row;
+    }
+
+    /** Homepage carousel images reuse the private catalog root; they are not merchant-owned. */
+    public static function storeHomeBanner(PDO $db,string $actor,string $mime,string $bytes): array
+    {
+        if (!$db->inTransaction()) throw new \LogicException('Transaction required');
+        self::q($db,'SELECT id FROM home_banner_image_assets LIMIT 0');
+        $root=self::root();
+        $image=self::normalize($bytes,$mime,true);
+        $hash=$image['content_sha256'];
+        $prior=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM home_banner_image_assets WHERE content_sha256=? FOR UPDATE',[$hash])->fetch();
+        if ($prior) {
+            self::verify($root,$prior);
+            foreach (['width_px','height_px','byte_size'] as $field) $prior[$field]=(int)$prior[$field];
+            return $prior+['replayed'=>true];
+        }
+        $usage=self::q($db,'SELECT COUNT(*) AS n,COALESCE(SUM(byte_size),0) AS bytes FROM home_banner_image_assets')->fetch();
+        if ((int)$usage['n']>=100||(int)$usage['bytes']+$image['byte_size']>52428800) throw new DomainException('MEDIA_QUOTA_EXCEEDED');
+        $storeMime=$image['mime_type'];
+        $key='catalog-images/'.bin2hex(random_bytes(16)).($storeMime==='image/png'?'.png':'.jpg');
+        $path=self::path($root,$key);
+        self::write($path,$image['bytes']);
+        $row=['object_key'=>$key,'mime_type'=>$storeMime,'width_px'=>$image['width_px'],'height_px'=>$image['height_px'],'byte_size'=>$image['byte_size'],'content_sha256'=>$hash];
+        try {
+            self::verify($root,$row);
+            self::q($db,'INSERT INTO home_banner_image_assets(object_key,content_sha256,mime_type,width_px,height_px,byte_size,created_by) VALUES (?,?,?,?,?,?,?)',[$key,$hash,$storeMime,$image['width_px'],$image['height_px'],$image['byte_size'],$actor]);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            throw $e;
+        }
+        return $row+['replayed'=>false];
+    }
+
+    public static function readHomeBannerAsset(PDO $db,string $key): array
+    {
+        $row=self::registeredHomeBanner($db,$key);
+        return ['mime_type'=>$row['mime_type'],'bytes'=>self::checkedBytes($row)];
+    }
+
+    public static function listPlatformAssets(PDO $db): array
+    {
+        return self::assetMetadata(
+            $db,'platform_catalog_image_assets',500
+        );
+    }
+
+    public static function listHomeBannerAssets(PDO $db): array
+    {
+        return self::assetMetadata(
+            $db,'home_banner_image_assets',100
+        );
+    }
+
+    private static function assetMetadata(
+        PDO $db,string $table,int $limit
+    ): array
+    {
+        if (!in_array($table,[
+            'platform_catalog_image_assets',
+            'home_banner_image_assets'
+        ],true)) self::invalid();
+
+        $items=self::q(
+            $db,
+            "SELECT object_key,mime_type,width_px,height_px,
+             byte_size,content_sha256 FROM ".$table."
+             ORDER BY id DESC LIMIT ".($limit+1)
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $truncated=count($items)>$limit;
+        $items=array_slice($items,0,$limit);
+
+        foreach ($items as &$row) {
+            foreach (['width_px','height_px','byte_size'] as $field) {
+                $row[$field]=(int)$row[$field];
+            }
+        }
+        unset($row);
+
+        return [
+            'items'=>$items,
+            'truncated'=>$truncated
+        ];
+    }
+
 }

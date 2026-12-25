@@ -153,7 +153,7 @@ try{
   const nav=page.getByTestId('nav-'+childKey);
   if(!await nav.isVisible())await page.getByTestId('nav-'+parentKey).click();
   await nav.click();
-  await page.getByRole('cell',{name:cell,exact:true}).waitFor();
+  await page.getByRole('cell',{name:cell,exact:true}).or(page.getByRole('button',{name:cell,exact:true})).first().waitFor();
   if(endpoint==='products'){
    const expanded=await http('/api/v1/admin/products/v2/expanded',503,{headers:{Authorization:'Bearer '+token}});
    assert.equal((await expanded.json()).code,'SERVICE_UNAVAILABLE');

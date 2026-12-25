@@ -1,10 +1,12 @@
+import {formatUtcTime,isTimeField} from './datetime.mjs';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Button,Card,Descriptions,Space,Spin,Table,Tag} from 'antd';
 import {api} from './api.mjs';
 import {parseReconRoute,reconRoute} from './ledger-route.mjs';
+import {mappedLabel} from './display-labels.mjs';
 
 const messageFor=e=>e.status===401?'登录凭据错误或会话已失效':e.status===403?'没有访问权限':e.status===422?'请核对输入信息':e.status===503?'对账资料暂不可用':'服务暂不可用，请稍后重试';
-const stateLabel=v=>({draft:'草稿（未执行）'}[v]??String(v??'—'));
+const stateLabel=v=>({draft:'草稿（未执行）'}[v]??mappedLabel(v,'其他状态'));
 const STATE_OPTS=['','draft'];
 
 export function ReconciliationWorkspace({token,onExpired,portal='admin'}){
@@ -23,7 +25,7 @@ function DraftList({route,token,onExpired,portal,onOpen,onPage}){
   const q=portal+'/reconciliation-drafts?page='+page+'&page_size='+size+(state?'&state='+encodeURIComponent(state):'');
   api(q,{token,signal:ctrl.signal}).then(d=>{if(ctrl.signal.aborted)return;if(!Array.isArray(d.items)||!Number.isSafeInteger(d.total)||d.total<0)throw new Error('INVALID_LIST');setTotal(d.total);setRows(d.items);}).catch(e=>{if(!ctrl.signal.aborted){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}}).finally(()=>{if(!ctrl.signal.aborted)setBusy(false);});
   return()=>ctrl.abort();},[token,page,size,state,refresh,onExpired,portal]);
- const columns=[{title:'记录编号',dataIndex:'id'},...(portal==='admin'?[{title:'商家编号',dataIndex:'merchant_public_id'}]:[]),{title:'订单编号',dataIndex:'order_public_id'},{title:'订单金额快照',dataIndex:'order_amount_snapshot'},{title:'未验证报告金额',dataIndex:'reported_amount'},{title:'状态',dataIndex:'state',render:stateLabel},{title:'创建时间',dataIndex:'created_at'},{title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'查看对账详情 '+r.id} onClick={()=>onOpen(r.id,page,size,state)}>查看详情</Button>}];
+ const columns=[{title:'记录编号',dataIndex:'id'},...(portal==='admin'?[{title:'商家编号',dataIndex:'merchant_public_id'}]:[]),{title:'订单编号',dataIndex:'order_public_id'},{title:'订单金额快照',dataIndex:'order_amount_snapshot'},{title:'未验证报告金额',dataIndex:'reported_amount'},{title:'状态',dataIndex:'state',render:stateLabel},{title:'创建时间',dataIndex:'created_at',render:formatUtcTime},{title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'查看对账详情 '+r.id} onClick={()=>onOpen(r.id,page,size,state)}>查看详情</Button>}];
  return <Card title="未验证对账草稿" extra={<Space><Tag color="green">真实 API</Tag><Button aria-label="刷新" autoInsertSpace={false} disabled={busy} onClick={()=>setRefresh(x=>x+1)}>刷新</Button></Space>}>
   <Alert type="info" showIcon style={{marginBottom:12}} message="仅为未验证对账草稿。金额一致也不代表到账、结算或可提现。"/>
   <Space wrap style={{marginBottom:12}}><label>状态筛选 <select aria-label="对账状态筛选" value={state} disabled={busy} onChange={e=>onPage(1,size,e.target.value)}>{STATE_OPTS.map(s=><option key={s||'all'} value={s}>{s?stateLabel(s):'全部'}</option>)}</select></label></Space>
@@ -37,7 +39,7 @@ function DraftDetail({id,token,onExpired,portal,onBack}){
  const [data,setData]=useState(null),[error,setError]=useState('');
  useEffect(()=>{const ctrl=new AbortController();api(portal+'/reconciliation-drafts/detail?draft_id='+encodeURIComponent(id),{token,signal:ctrl.signal}).then(d=>{if(!ctrl.signal.aborted)setData(d);}).catch(e=>{if(!ctrl.signal.aborted){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}});return()=>ctrl.abort();},[id,token,onExpired,portal]);
  return <Card title="对账草稿详情" extra={<Button aria-label="返回对账列表" onClick={onBack}>返回列表</Button>} data-testid="reconciliation-detail">
-  <Alert type="info" showIcon style={{marginBottom:12}} message="settlement_ready / funds_moved / channel_verified 恒为否。未开放结算执行。"/>
+  <Alert type="info" showIcon style={{marginBottom:12}} message="本页为未验证对账草稿。结算单生成与本地确认请到「结算与分佣」；银行/微信打款通道未接前 funds_moved 保持否。"/>
   {error?<Alert type="error" message={error}/>:!data?<Spin/>:
    <Descriptions bordered size="small" column={2} items={[
     {key:'id',label:'记录编号',children:data.draft.id},{key:'merchant',label:'商家编号',children:data.draft.merchant_public_id},
