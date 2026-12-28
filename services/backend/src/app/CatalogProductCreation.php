@@ -133,34 +133,10 @@ final class CatalogProductCreation
         foreach ([$key,$receipt] as $v) if (!preg_match('/\A[A-Za-z0-9_-]{16,64}\z/D',$v)) self::fail('INVALID_REQUEST');
         return self::hash(['catalog-create-v1',$actor,$merchant,$draft,$revision,$fingerprint,$key,$receipt]);
     }
-    public static function execute(PDO $db,string $actor,string $merchant,string $draft,string $revision,string $fingerprint,string $key,string $receipt,?string $sessionHash=null): array
-    {
-        if ($db->inTransaction()) throw new \LogicException('Operation owns transaction');
-        $hash=self::requestHash($actor,$merchant,$draft,$revision,$fingerprint,$key,$receipt);
-        $db->beginTransaction();
-        try {
-            if ($sessionHash===null||!preg_match('/\A[0-9a-f]{64}\z/D',$sessionHash)) self::fail('UNAUTHENTICATED');
-            {
-                $sessionActor=self::q($db,"SELECT CAST(s.user_id AS CHAR) FROM auth_sessions s WHERE s.token_hash=? AND s.portal='admin' AND s.merchant_id IS NULL AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() FOR UPDATE",[$sessionHash])->fetchColumn();
-                if ($sessionActor===false||$sessionActor!==$actor) self::fail('UNAUTHENTICATED');
-            }
-            if (self::q($db,'SELECT id FROM users WHERE id=? AND status=1 FOR UPDATE',[$actor])->fetchColumn()===false||
-                self::q($db,"SELECT r.id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.scope='platform' AND r.code='platform-admin' FOR UPDATE",[$actor])->fetchColumn()===false) self::fail('FORBIDDEN');
-            if (self::q($db,'SELECT id FROM merchants WHERE id=? AND status=1 FOR UPDATE',[$merchant])->fetchColumn()===false) self::fail('NOT_FOUND');
-            $prior=self::q($db,'SELECT CAST(id AS CHAR) AS operation_id,CAST(product_id AS CHAR) AS product_id,request_hash,after_fingerprint FROM catalog_media_role_operations WHERE actor_user_id=? AND request_key=? FOR UPDATE',[$actor,$key])->fetch();
-            if ($prior&&!hash_equals($prior['request_hash'],$hash)) self::fail('IDEMPOTENCY_CONFLICT');
-            $approval=self::q($db,'SELECT CAST(actor_user_id AS CHAR) AS actor,request_hash,CAST(operation_id AS CHAR) AS operation_id,revoked_at,(expires_at>UTC_TIMESTAMP()) AS unexpired FROM catalog_product_creation_receipts WHERE receipt_ref=? FOR UPDATE',[$receipt])->fetch();
-            if (!$approval||$approval['actor']!==$actor||!hash_equals($approval['request_hash'],$hash)||$approval['revoked_at']!==null) self::fail('PUBLICATION_APPROVAL_REQUIRED');
-            if ($prior) {
-                if ($approval['operation_id']!==$prior['operation_id']) self::fail('PUBLICATION_APPROVAL_REQUIRED');
-                $db->commit();
-                return ['product_id'=>$prior['product_id'],'operation_id'=>$prior['operation_id'],'after_fingerprint'=>$prior['after_fingerprint'],'replayed'=>true];
-            }
-            if ($approval['operation_id']!==null||(int)$approval['unexpired']!==1) self::fail('PUBLICATION_APPROVAL_REQUIRED');
-            require_once __DIR__.'/CatalogTransferProvenance.php';
-            CatalogTransferProvenance::verify($db,$merchant,$draft,$revision);
-            $loaded=self::load($db,$merchant,$draft,$revision);
-            if (!hash_equals($loaded['fingerprint'],$fingerprint)) self::fail('PUBLICATION_SCOPE_CONFLICT');
+
+    private static function materialize(
+        PDO $db,string $merchant,array $loaded
+    ): array {
             $d=$loaded['data'];$a=$d['attributes']??[];$media=$d['media']??['cover_key'=>null,'gallery'=>[],'detail'=>[],'sku_images'=>[]];
             self::q($db,'INSERT INTO products(merchant_id,category_id,name,subtitle,summary,description,unit_name,spu_code,barcode,search_keywords,manufacturer_name,origin_country_code,warranty_summary,cover_key,shipping_mode,free_shipping) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$merchant,$d['category_id'],$d['name'],$d['subtitle'],$d['summary'],$d['detail_html']??null,$d['unit_name'],$a['spu_code']??null,$a['barcode']??null,$a['search_keywords']??null,$a['manufacturer_name']??null,$a['origin_country_code']??null,$a['warranty_summary']??null,$media['cover_key'],$d['shipping_mode']??null,$d['free_shipping']??null]);
             $product=$db->lastInsertId();
@@ -206,6 +182,46 @@ final class CatalogProductCreation
             $status=self::q($db,'SELECT status FROM products WHERE merchant_id=? AND id=?',[$merchant,$product])->fetchColumn();
             if ((string)$status!=='0') self::fail('PUBLICATION_STATUS_UNSUPPORTED');
             $after=self::hash($actual);
+        return [
+            'product_id'=>$product,
+            'sku_ids'=>$ids,
+            'after_fingerprint'=>$after
+        ];
+    }
+
+    public static function execute(PDO $db,string $actor,string $merchant,string $draft,string $revision,string $fingerprint,string $key,string $receipt,?string $sessionHash=null): array
+    {
+        if ($db->inTransaction()) throw new \LogicException('Operation owns transaction');
+        $hash=self::requestHash($actor,$merchant,$draft,$revision,$fingerprint,$key,$receipt);
+        $db->beginTransaction();
+        try {
+            if ($sessionHash===null||!preg_match('/\A[0-9a-f]{64}\z/D',$sessionHash)) self::fail('UNAUTHENTICATED');
+            {
+                $sessionActor=self::q($db,"SELECT CAST(s.user_id AS CHAR) FROM auth_sessions s WHERE s.token_hash=? AND s.portal='admin' AND s.merchant_id IS NULL AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() FOR UPDATE",[$sessionHash])->fetchColumn();
+                if ($sessionActor===false||$sessionActor!==$actor) self::fail('UNAUTHENTICATED');
+            }
+            if (self::q($db,'SELECT id FROM users WHERE id=? AND status=1 FOR UPDATE',[$actor])->fetchColumn()===false||
+                self::q($db,"SELECT r.id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.scope='platform' AND r.code='platform-admin' FOR UPDATE",[$actor])->fetchColumn()===false) self::fail('FORBIDDEN');
+            if (self::q($db,'SELECT id FROM merchants WHERE id=? AND status=1 FOR UPDATE',[$merchant])->fetchColumn()===false) self::fail('NOT_FOUND');
+            $prior=self::q($db,'SELECT CAST(id AS CHAR) AS operation_id,CAST(product_id AS CHAR) AS product_id,request_hash,after_fingerprint FROM catalog_media_role_operations WHERE actor_user_id=? AND request_key=? FOR UPDATE',[$actor,$key])->fetch();
+            if ($prior&&!hash_equals($prior['request_hash'],$hash)) self::fail('IDEMPOTENCY_CONFLICT');
+            $approval=self::q($db,'SELECT CAST(actor_user_id AS CHAR) AS actor,request_hash,CAST(operation_id AS CHAR) AS operation_id,revoked_at,(expires_at>UTC_TIMESTAMP()) AS unexpired FROM catalog_product_creation_receipts WHERE receipt_ref=? FOR UPDATE',[$receipt])->fetch();
+            if (!$approval||$approval['actor']!==$actor||!hash_equals($approval['request_hash'],$hash)||$approval['revoked_at']!==null) self::fail('PUBLICATION_APPROVAL_REQUIRED');
+            if ($prior) {
+                if ($approval['operation_id']!==$prior['operation_id']) self::fail('PUBLICATION_APPROVAL_REQUIRED');
+                $db->commit();
+                return ['product_id'=>$prior['product_id'],'operation_id'=>$prior['operation_id'],'after_fingerprint'=>$prior['after_fingerprint'],'replayed'=>true];
+            }
+            if ($approval['operation_id']!==null||(int)$approval['unexpired']!==1) self::fail('PUBLICATION_APPROVAL_REQUIRED');
+            require_once __DIR__.'/CatalogTransferProvenance.php';
+            CatalogTransferProvenance::verify($db,$merchant,$draft,$revision);
+            $loaded=self::load($db,$merchant,$draft,$revision);
+            if (!hash_equals($loaded['fingerprint'],$fingerprint)) self::fail('PUBLICATION_SCOPE_CONFLICT');
+            $written=self::materialize(
+                $db,$merchant,$loaded
+            );
+            $product=$written['product_id'];
+            $after=$written['after_fingerprint'];
             self::q($db,'INSERT INTO catalog_media_role_operations(merchant_id,product_id,draft_id,revision,actor_user_id,request_key,request_hash,before_fingerprint,after_fingerprint) VALUES (?,?,?,?,?,?,?,?,?)',[$merchant,$product,$draft,$revision,$actor,$key,$hash,$fingerprint,$after]);
             $op=$db->lastInsertId();
             self::q($db,'INSERT INTO catalog_product_creation_links(merchant_id,draft_id,revision,product_id,operation_id) VALUES (?,?,?,?,?)',[$merchant,$draft,$revision,$product,$op]);
@@ -218,4 +234,292 @@ final class CatalogProductCreation
             throw $e;
         }
     }
+
+    public static function createPlatformGift(
+        PDO $db,
+        string $actor,
+        string $sessionHash,
+        string $merchant,
+        string $draft,
+        string $revision,
+        string $store,
+        string $key,
+        array $stock,
+        int $listed,
+        int $sort,
+        array $items
+    ): array {
+        if ($db->inTransaction()) {
+            throw new \LogicException('Operation owns transaction');
+        }
+
+        foreach ([$actor,$merchant,$draft,$revision,$store] as $id) {
+            self::id($id);
+        }
+
+        if (!preg_match('/\A[0-9a-f]{32}\z/D',$key)
+            || !in_array($listed,[0,1],true)
+            || $sort<0 || $sort>100000
+            || count($stock)<1 || count($stock)>100
+            || !array_is_list($items)
+            || count($items)>50) {
+            self::fail('INVALID_REQUEST');
+        }
+
+        foreach ($stock as $code=>$qty) {
+            if (!is_int($qty) || $qty<0 || $qty>9999999) {
+                self::fail('INVALID_STOCK');
+            }
+        }
+
+        ksort($stock,SORT_STRING);
+
+        $hash=self::hash([
+            'platform-gift-create-v1',
+            $actor,$merchant,$draft,$revision,
+            $store,$key,$stock,$listed,$sort,$items
+        ]);
+
+        $db->beginTransaction();
+
+        try {
+            if (!preg_match('/\\A[0-9a-f]{64}\\z/D',$sessionHash)
+                || self::q(
+                    $db,
+                    "SELECT CAST(user_id AS CHAR)
+                     FROM auth_sessions
+                     WHERE token_hash=?
+                     AND portal='admin'
+                     AND merchant_id IS NULL
+                     AND revoked_at IS NULL
+                     AND expires_at>UTC_TIMESTAMP()
+                     FOR UPDATE",
+                    [$sessionHash]
+                )->fetchColumn()!==$actor) {
+                self::fail('UNAUTHENTICATED');
+            }
+
+            if (self::q(
+                $db,
+                "SELECT u.id FROM users u
+                 JOIN user_roles ur ON ur.user_id=u.id
+                 JOIN roles r ON r.id=ur.role_id
+                 WHERE u.id=? AND u.status=1
+                 AND r.scope='platform'
+                 AND r.code='platform-admin'
+                 LIMIT 1 FOR UPDATE",
+                [$actor]
+            )->fetchColumn()===false) {
+                self::fail('FORBIDDEN');
+            }
+
+            // Explicit platform-owned merchant allowlist.
+            if (self::q(
+                $db,
+                "SELECT m.id FROM merchants m
+                 WHERE m.id=?
+                 AND m.status=1
+                 AND BINARY m.review_status='approved'
+                 AND m.approved_at<=UTC_TIMESTAMP()
+                 AND m.closed_at IS NULL
+                 FOR UPDATE",
+                [$merchant]
+            )->fetchColumn()===false) {
+                self::fail('GIFT_MERCHANT_NOT_ALLOWED');
+            }
+
+            $prior=self::q(
+                $db,
+                'SELECT CAST(product_id AS CHAR) AS product_id,
+                        request_hash
+                 FROM catalog_media_role_operations
+                 WHERE actor_user_id=? AND request_key=?
+                 FOR UPDATE',
+                [$actor,$key]
+            )->fetch();
+
+            if ($prior) {
+                if (!hash_equals($prior['request_hash'],$hash)) {
+                    self::fail('IDEMPOTENCY_CONFLICT');
+                }
+
+                $db->commit();
+
+                return [
+                    'product_id'=>$prior['product_id'],
+                    'replayed'=>true
+                ];
+            }
+
+            if (self::q(
+                $db,
+                'SELECT id FROM stores
+                 WHERE merchant_id=? AND id=?
+                 AND status=1 AND closed_at IS NULL
+                 FOR UPDATE',
+                [$merchant,$store]
+            )->fetchColumn()===false) {
+                self::fail('INVALID_STORE');
+            }
+
+            if (self::q(
+                $db,
+                'SELECT id FROM catalog_product_drafts
+                 WHERE merchant_id=? AND id=?
+                 AND created_by=? AND product_id IS NULL
+                 FOR UPDATE',
+                [$merchant,$draft,$actor]
+            )->fetchColumn()===false) {
+                self::fail('FORBIDDEN');
+            }
+
+            // Reuse full category, SKU and media validation.
+            $loaded=self::load(
+                $db,$merchant,$draft,$revision
+            );
+
+            $codes=array_column(
+                $loaded['data']['skus'],'sku_code'
+            );
+
+            if (count($codes)!==count($stock)) {
+                self::fail('INVALID_STOCK');
+            }
+
+            foreach ($codes as $code) {
+                if (!array_key_exists($code,$stock)) {
+                    self::fail('INVALID_STOCK');
+                }
+            }
+
+            if ($listed===1 && array_sum($stock)===0) {
+                self::fail('SALE_NOT_READY');
+            }
+
+            $written=self::materialize(
+                $db,$merchant,$loaded
+            );
+
+            $product=$written['product_id'];
+
+            foreach ($written['sku_ids'] as $code=>$sku) {
+                self::q(
+                    $db,
+                    'UPDATE product_skus
+                     SET sale_status=1,
+                         updated_at=UTC_TIMESTAMP()
+                     WHERE merchant_id=? AND id=?',
+                    [$merchant,$sku]
+                );
+
+                self::q(
+                    $db,
+                    'INSERT INTO inventory
+                     (merchant_id,store_id,sku_id,
+                      quantity,reserved_quantity)
+                     VALUES (?,?,?,?,0)',
+                    [$merchant,$store,$sku,$stock[$code]]
+                );
+            }
+
+            require_once __DIR__.'/CatalogProductStatus.php';
+            require_once __DIR__.'/GiftZoneCommerce.php';
+
+            self::q(
+                $db,
+                "UPDATE products
+                 SET review_status='approved'
+                 WHERE merchant_id=? AND id=?",
+                [$merchant,$product]
+            );
+
+            if ($listed===1) {
+                $state=CatalogProductStatus::inspect(
+                    $db,$merchant,$product
+                );
+
+                if (!$state['merchant_admitted']
+                    || !$state['category_visible']
+                    || !$state['ordinary_sale']
+                    || !$state['stock_available']) {
+                    self::fail('SALE_NOT_READY');
+                }
+
+                self::q(
+                    $db,
+                    "UPDATE products
+                     SET review_status='approved',
+                         status=1,
+                         published_at=UTC_TIMESTAMP()
+                     WHERE merchant_id=? AND id=?",
+                    [$merchant,$product]
+                );
+            }
+
+            GiftZoneCommerce::saveAssociation(
+                $db,(int)$actor,$product,$listed,$sort
+            );
+
+            GiftZoneCommerce::savePackItems(
+                $db,(int)$actor,$product,$items
+            );
+
+            self::q(
+                $db,
+                'INSERT INTO catalog_media_role_operations
+                 (merchant_id,product_id,draft_id,revision,
+                  actor_user_id,request_key,request_hash,
+                  before_fingerprint,after_fingerprint)
+                 VALUES (?,?,?,?,?,?,?,?,?)',
+                [
+                    $merchant,$product,$draft,$revision,
+                    $actor,$key,$hash,$loaded['fingerprint'],
+                    $written['after_fingerprint']
+                ]
+            );
+
+            $op=$db->lastInsertId();
+
+            self::q(
+                $db,
+                'INSERT INTO catalog_product_creation_links
+                 (merchant_id,draft_id,revision,
+                  product_id,operation_id)
+                 VALUES (?,?,?,?,?)',
+                [$merchant,$draft,$revision,$product,$op]
+            );
+
+            self::q(
+                $db,
+                "INSERT INTO platform_audit_event_records
+                 (actor_user_id,event_key,resource_kind,
+                  resource_reference,action_code,outcome_code,
+                  detail_hash,correlation_key)
+                 VALUES (?,?,'catalog_media_role_operation',
+                         ?,'create_platform_gift','success',?,?)",
+                [
+                    $actor,
+                    hash('sha256','platform-gift:'.$actor.':'.$key),
+                    $op,$hash,$key
+                ]
+            );
+
+            $db->commit();
+
+            return [
+                'product_id'=>$product,
+                'listed'=>$listed,
+                'replayed'=>false
+            ];
+
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            throw $e;
+        }
+    }
+
+
 }

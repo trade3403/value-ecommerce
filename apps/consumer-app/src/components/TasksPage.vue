@@ -91,27 +91,27 @@
         @action="reload"
       />
       <AppListState
-        v-else-if="tab === 'done'"
+        v-else-if="!visibleTasks.length"
         kind="empty"
-        title="暂无已完成任务"
-        description="正式完成以服务端核验为准；可查看提交记录"
-        action-label="查看完成记录"
+        :title="tab === 'done' ? '暂无已完成任务' : '暂无待完成任务'"
+        :description="tab === 'done' ? '今日完成的任务会出现在这里' : '已发布任务完成后会移入已完成'"
+        :action-label="tab === 'done' ? '查看完成记录' : ''"
         @action="goRecords"
       />
-      <AppListState
-        v-else-if="!openTasks.length"
-        kind="empty"
-        title="暂无已发布任务"
-        description="任务列表仅展示服务端 published 定义；不展示奖励承诺"
-      />
       <view v-else class="tasks-list">
-        <view v-for="item in openTasks" :key="item.key" class="tasks-row">
+        <view v-for="item in visibleTasks" :key="item.key" class="tasks-row">
           <view class="tasks-row-icon"><HomeIcon :name="item.icon" inherit-size /></view>
           <view class="tasks-row-copy">
             <text class="tasks-row-title">{{ item.title }}</text>
             <text class="tasks-row-desc">{{ item.desc }}</text>
           </view>
-          <HomeButton class="tasks-go" @click="goTask(item)">去完成</HomeButton>
+          <HomeButton
+            v-if="tab === 'pending'"
+            class="tasks-go"
+            :aria-label="'去完成' + item.title"
+            @click="goTask(item)"
+          >去完成</HomeButton>
+          <text v-else class="tasks-done-label">已完成</text>
         </view>
       </view>
 
@@ -119,7 +119,7 @@
 
       <view class="tasks-tip">
         <view class="tasks-tip-icon"><HomeIcon name="info" inherit-size /></view>
-        <text class="tasks-tip-text">温馨提示：具体任务以页面实际显示为准；提交不等于完成或奖励到账。</text>
+        <text class="tasks-tip-text">温馨提示：具体任务以页面实际显示为准；完成以服务端核验为准。</text>
       </view>
     </view>
   </AppPageLayout>
@@ -128,7 +128,7 @@
 <script setup>
 import {showConsumerToast} from "../utils/consumer-toast.js";
 
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppPageLayout from './AppPageLayout.vue'
 import AppListState from './AppListState.vue'
@@ -136,15 +136,19 @@ import HomeButton from './HomeButton.vue'
 import HomeIcon from './HomeIcon.vue'
 import { assetUrl } from '../utils/assets.js'
 import { consumerApi } from '../api/consumer.js'
-import { taskDisplayTitle, taskKindLabel } from '../utils/display-labels.js'
+import { taskDisplayTitle } from '../utils/display-labels.js'
 import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../utils/consumer-login.js'
 
 const tab = ref('pending')
-const openTasks = ref([])
+const allTasks = ref([])
 const loading = ref(false)
 const error = ref('')
 const needLogin = ref(false)
 let loginRedirected = false
+
+const visibleTasks = computed(() => allTasks.value.filter((item) => (
+  tab.value === 'done' ? item.completed : !item.completed
+)))
 
 function iconForKind(kind) {
   const key = String(kind || '').toLowerCase()
@@ -154,6 +158,36 @@ function iconForKind(kind) {
   return 'task-check'
 }
 
+function defaultDesc(kind) {
+  if (kind === 'checkin') return '登录完成每日签到'
+  if (kind === 'video') return '观看已发布短视频'
+  if (kind === 'browse') return '浏览推荐商品页面'
+  if (kind === 'follow') return '关注感兴趣的店铺'
+  return '完成任务获得消费值'
+}
+
+function describeTask(row) {
+  if (row.kind === 'checkin' && row.signin) {
+    if (row.signin.signed_today) return '今日已签到'
+    if (row.signin.legacy_reward_today) return '今日奖励已领取'
+    return defaultDesc('checkin')
+  }
+  const progress = row.completion?.progress
+  if (row.completed_today) {
+    return row.reward_units ? `今日已完成，已发放 ${row.reward_units} 消费值` : '今日已完成'
+  }
+  const videoDesc = row.kind === 'video'
+    ? (row.completion?.specified_video_id ? '观看指定视频内容' : '观看已发布短视频')
+    : ''
+  if (progress && Number(progress.target_count) > 0) {
+    const current = Number(progress.current_count || 0)
+    const target = Number(progress.target_count)
+    const base = row.description || videoDesc || defaultDesc(row.kind)
+    return `${base}（${Math.min(current, target)}/${target}）`
+  }
+  return row.description || videoDesc || defaultDesc(row.kind)
+}
+
 function goLogin() {
   goConsumerLogin()
 }
@@ -161,7 +195,7 @@ function goLogin() {
 async function reload() {
   if (needsConsumerLogin()) {
     needLogin.value = true
-    openTasks.value = []
+    allTasks.value = []
     error.value = ''
     loading.value = false
     if (!loginRedirected) {
@@ -172,25 +206,29 @@ async function reload() {
   }
   needLogin.value = false
   loginRedirected = false
-  if (tab.value === 'done') {
-    openTasks.value = []
-    error.value = ''
-    return
-  }
   loading.value = true
   error.value = ''
   try {
     const data = await consumerApi.tasks.list({ page: 1, page_size: 50 })
     const items = Array.isArray(data?.items) ? data.items : []
-    openTasks.value = items.map((row) => ({
+    allTasks.value = items.map((row) => ({
       key: String(row.id),
       taskId: String(row.id),
       title: taskDisplayTitle(row.title, row.kind),
-      desc: row.kind ? `类型：${taskKindLabel(row.kind)}` : '已发布任务',
+      desc: describeTask(row),
       icon: iconForKind(row.kind),
+      completed: row.completed_today === true,
     }))
+    if (typeof window !== 'undefined') {
+      window.__tasksDebug = {
+        tab: tab.value,
+        total: allTasks.value.length,
+        pending: allTasks.value.filter((item) => !item.completed).length,
+        done: allTasks.value.filter((item) => item.completed).length,
+      }
+    }
   } catch (err) {
-    openTasks.value = []
+    allTasks.value = []
     if (isConsumerUnauthenticated(err)) {
       needLogin.value = true
       error.value = ''
@@ -213,7 +251,6 @@ async function reload() {
 function switchTab(next) {
   if (tab.value === next) return
   tab.value = next
-  reload()
 }
 
 function toast(title) {

@@ -7,6 +7,8 @@ use DomainException;
 use InvalidArgumentException;
 use PDO;
 
+require_once __DIR__.'/BeijingTime.php';
+
 /** V1.1 消费券日价格与让利抵现销毁。 */
 final class VoucherEconomy
 {
@@ -19,7 +21,7 @@ final class VoucherEconomy
 
     public static function today(): string
     {
-        return gmdate('Y-m-d');
+        return BeijingTime::today();
     }
 
     /** Price as decimal string, e.g. 1.00 */
@@ -44,17 +46,24 @@ final class VoucherEconomy
         $prev = self::q($db, 'SELECT price_bps FROM voucher_daily_prices ORDER BY day_key DESC LIMIT 1')->fetchColumn();
         $priceBps = $prev === false ? 10000 : (int)$prev;
         // 公式二：价格 = 全网消费 × 0.3% ÷ 当天消费券数量；首日无量时沿用 1.00 / 昨日价
+        $dayStart = BeijingTime::utcStartOfDay($day);
+        $dayEnd = BeijingTime::utcStartOfNextDay($day);
         $gmv = (int)self::q(
             $db,
             "SELECT COALESCE(SUM(CAST(REPLACE(total_amount,'.','') AS UNSIGNED)),0)
-             FROM orders WHERE status IN ('paid','shipped','received') AND DATE(created_at)=?",
-            [$day]
+             FROM orders
+             WHERE status IN ('paid','shipped','received')
+               AND created_at>=?
+               AND created_at<?",
+            [$dayStart, $dayEnd]
         )->fetchColumn();
         $issued = (int)self::q(
             $db,
             "SELECT COALESCE(SUM(planned_units),0) FROM voucher_lifecycle_intents
-             WHERE state='released' AND DATE(created_at)=?",
-            [$day]
+             WHERE state='released'
+               AND created_at>=?
+               AND created_at<?",
+            [$dayStart, $dayEnd]
         )->fetchColumn();
         if ($issued > 0 && $gmv > 0) {
             // gmv is in cents already via REPLACE of decimal; 0.3% of yuan = gmv * 3 / 1000

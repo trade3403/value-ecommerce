@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS food_brands (
  category_code VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  title VARCHAR(160) NOT NULL,
  description VARCHAR(500) NULL,
+ cover_object_key VARCHAR(255) NULL,
  merchant_id BIGINT UNSIGNED NULL,
  state VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'published',
  published_at DATETIME NULL,

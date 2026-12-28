@@ -106,7 +106,7 @@ const rewardRuleText = computed(() => {
 })
 const noticeText = computed(() => (
   rewardEnabled.value
-    ? '本页以配置时长记为已完成观看，用于领取消费值；不含广告播放 SDK。'
+    ? '请进入正式激励视频页面完成有效观看后领取。'
     : '规则配置并开放入账后可领取。'
 ))
 const canClaim = computed(() => (
@@ -117,7 +117,7 @@ const claimLabel = computed(() => {
   if (!isReward.value) return '扫码功能待接入'
   if (claiming.value) return '领取中…'
   if (!rewardEnabled.value) return '观看功能待接入'
-  return '领取消费值'
+  return '前往观看'
 })
 
 onMounted(() => {
@@ -141,25 +141,15 @@ async function loadRewardMeta() {
 }
 
 async function claimReward() {
-  if (!canClaim.value) return
-  claiming.value = true
-  try {
-    const watch = Number(rule.value.min_watch_seconds)
-    const data = await consumerApi.rewardVideos.claim({
-      idempotency_key: `rv_${Date.now().toString(36)}`,
-      video_key: 'home_reward_slot',
-      watch_seconds: watch,
+  if (!isReward.value) return
+
+  uni.redirectTo({
+    url: '/pages/reward-video/index',
+    fail: () => showConsumerToast({
+      title: '请进入激励视频页面完成有效观看',
+      icon: 'none'
     })
-    showConsumerToast({
-      title: data?.credited ? `已到账 ${data.reward_units || ''} 消费值` : '领取完成',
-      icon: 'none',
-    })
-    await loadRewardMeta()
-  } catch (err) {
-    showConsumerToast({ title: customerFacingError(err, '领取失败'), icon: 'none' })
-  } finally {
-    claiming.value = false
-  }
+  })
 }
 
 function openRecords() {

@@ -2,8 +2,11 @@
 declare(strict_types=1);
 namespace app\consumer;
 
+use app\BeijingTime;
 use think\Request;
 use think\Response;
+
+require_once dirname(__DIR__).'/BeijingTime.php';
 
 final class ConsumerContributionController
 {
@@ -100,8 +103,8 @@ final class ConsumerContributionController
                 unset($account['id']);$db->commit();return self::reply(['data'=>$account]);
             }
             $scope=' FROM contribution_entries WHERE account_id=?';$args=[$account['id']];
-            if ($from!==null) {$scope.=' AND created_at>=?';$args[]=$from.' 00:00:00';}
-            if ($to!==null) {$scope.=' AND created_at<=?';$args[]=$to.' 23:59:59';}
+            if ($from!==null) {$scope.=' AND created_at>=?';$args[]=BeijingTime::utcStartOfDay($from);}
+            if ($to!==null) {$scope.=' AND created_at<?';$args[]=BeijingTime::utcStartOfNextDay($to);}
             $q=$db->prepare('SELECT COUNT(*)'.$scope);$q->execute($args);$total=(string)$q->fetchColumn();
             $dir=$sort==='oldest'?'ASC':'DESC';
             $q=$db->prepare('SELECT CAST(revision AS CHAR) AS revision,CAST(delta_units AS CHAR) AS delta_units,CAST(before_units AS CHAR) AS before_units,CAST(after_units AS CHAR) AS after_units,created_at'.$scope.' ORDER BY revision '.$dir.' LIMIT '.$size.' OFFSET '.(($page-1)*$size));

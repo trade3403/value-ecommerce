@@ -88,7 +88,7 @@
             <text class="su-detail-title">{{ activeTicket.subject }}</text>
             <text class="su-ticket-meta">{{ supportStateLabel(activeTicket.state) }}</text>
             <text class="su-detail-body">{{ activeTicket.body_text || '无补充说明' }}</text>
-            <text v-for="post in activeTicket.posts || []" :key="post.message_key" class="su-ticket-meta">{{ post.created_at }} · {{ post.body_text }}</text>
+            <text v-for="post in activeTicket.posts || []" :key="post.message_key" class="su-ticket-meta">{{ formatDisplayTime(post.created_at, '') }} · {{ post.body_text }}</text>
             <textarea class="su-textarea" :value="followup" placeholder="继续补充说明" placeholder-class="su-placeholder" aria-label="工单补充说明" maxlength="500" @input="e => followup = e.detail.value" />
             <HomeButton class="su-submit" :disabled="followupSubmitting" @click="sendFollowup">
               {{ followupSubmitting ? '发送中…' : '发送补充' }}
@@ -112,7 +112,7 @@ import { getConsumerToken } from '../api/client.js'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
-import { supportCategoryLabel, supportStateLabel } from '../utils/display-labels.js'
+import { formatDisplayTime, supportCategoryLabel, supportStateLabel } from '../utils/display-labels.js'
 import { openTabPage } from '../utils/tab.js'
 
 /**

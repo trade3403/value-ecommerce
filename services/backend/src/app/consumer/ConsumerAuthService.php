@@ -275,6 +275,28 @@ final class ConsumerAuthService
         }
     }
 
+    /** Catalog reads may be anonymous; a present but invalid token still fails closed. */
+    public static function optionalConsumerContext(Request $request): array|Response
+    {
+        if ($disabled = self::failClosed()) {
+            return $disabled;
+        }
+        try {
+            $db = self::database();
+            $header = $request->header('authorization', '');
+            if (!is_string($header) || trim($header) === '') {
+                return ['db' => $db, 'session' => null];
+            }
+            $session = self::session($db, $request);
+            if ($session === null) {
+                return self::error('UNAUTHENTICATED', 401);
+            }
+            return ['db' => $db, 'session' => $session];
+        } catch (\Throwable) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
     /** Trusted checkout callback; binds authenticated identity to the same PDO transaction. */
     public static function checkoutAuthenticator(Request $request, string $actor): callable
     {

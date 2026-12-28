@@ -18,7 +18,7 @@
       <view v-else class="legal-card">
         <text class="legal-title">{{ doc.title || navTitle }}</text>
         <text v-if="doc.version" class="legal-meta">版本 {{ doc.version }}</text>
-        <text v-if="doc.updated_at" class="legal-meta">更新于 {{ doc.updated_at }}</text>
+        <text v-if="doc.updated_at" class="legal-meta">更新于 {{ formatDisplayTime(doc.updated_at, '') }}</text>
 
         <view v-if="!doc.published" class="legal-empty">
           <image class="legal-empty-icon" :src="icon('info')" mode="aspectFit" aria-hidden="true" />
@@ -45,6 +45,7 @@ import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 const props = defineProps({
   docType: { type: String, required: true },

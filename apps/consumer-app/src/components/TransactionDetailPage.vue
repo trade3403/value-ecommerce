@@ -61,8 +61,8 @@
               <text class="txd-val">{{ item.channel }}</text>
             </view>
           </view>
-          <view class="txd-row"><text class="txd-key">创建时间</text><text class="txd-val">{{ item.created_at_label }}</text></view>
-          <view class="txd-row"><text class="txd-key">确认时间</text><text class="txd-val">{{ item.paid_at_label || '—' }}</text></view>
+          <view class="txd-row"><text class="txd-key">创建时间</text><text class="txd-val">{{ formatDisplayTime(item.created_at || item.created_at_label, '—') }}</text></view>
+          <view class="txd-row"><text class="txd-key">确认时间</text><text class="txd-val">{{ item.paid_at ? formatDisplayTime(item.paid_at, '—') : (item.paid_at_label || '—') }}</text></view>
           <view v-if="item.related_value" class="txd-row">
             <text class="txd-key">{{ item.related_label }}</text>
             <text class="txd-val">{{ item.related_value }}</text>
@@ -75,7 +75,7 @@
             <view class="txd-dot" />
             <text class="txd-node-title">{{ node.title }}</text>
             <text v-if="node.description" class="txd-node-desc">{{ node.description }}</text>
-            <text v-if="node.time" class="txd-node-time">{{ node.time }}</text>
+            <text v-if="node.time" class="txd-node-time">{{ formatDisplayTime(node.time, '') }}</text>
           </view>
         </view>
 
@@ -102,6 +102,7 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 const txnId = ref('')
 const bootLoading = ref(true)

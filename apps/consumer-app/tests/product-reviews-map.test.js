@@ -24,6 +24,21 @@ test('real review rows map to the consumer review card fields', () => {
   assert.equal(mapped.has_more, false)
 })
 
+test('review dates after 16:00 UTC roll to the next Beijing day', () => {
+  const mapped = adaptProductReviews('600126', {
+    items: [{
+      id: '10',
+      product_rating: '5',
+      review_text: '隔日评价',
+      published_at: '2026-12-21 16:00:00',
+    }],
+    page: 1,
+    page_size: 10,
+    total: 1,
+  })
+  assert.equal(mapped.items[0].display_date, '2026-12-22')
+})
+
 test('empty review payload stays an empty customer state', () => {
   const mapped = adaptProductReviews('600126', {
     items: [],

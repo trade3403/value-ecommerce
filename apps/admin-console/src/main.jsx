@@ -72,7 +72,9 @@ import {ReconciliationWorkspace} from './reconciliation-workspace.jsx';
 import {OnboardingWorkspace} from './onboarding-workspace.jsx';
 import {CatalogReviewWorkspace} from './catalog-review-workspace.jsx';
 import {ProviderWorkspace} from './provider-workspace.jsx';
-import {RulesWorkspace} from './rules-workspace.jsx';
+import {DailySigninWorkspace} from './daily-signin-workspace.jsx';
+import {RulesWorkspace,RewardVideoEditor} from './rules-workspace.jsx';
+import {GiftZoneWorkspace} from './gift-zone-workspace.jsx';
 import {PaymentChannelWorkspace} from './payment-channel-workspace.jsx';
 import {SmsConfigWorkspace} from './sms-config-workspace.jsx';
 import {SettlementWorkspace} from './settlement-workspace.jsx';
@@ -84,8 +86,11 @@ import {parseHomeBannerRoute,homeBannerRoute} from './home-banners-route.mjs';
 import {CategoryWorkspace} from './category-workspace.jsx';
 const categoryHash=hash=>String(hash||'').split('?')[0]==='#/categories';
 const brandHash=hash=>String(hash||'').split('?')[0]==='#/brands';
-import {parseRulesRoute} from './rules-route.mjs';
+import {parseRulesRoute,rulesRoute} from './rules-route.mjs';
+import {parseGiftsRoute,giftsRoute,giftPageKey,giftMenuRoute} from './gifts-route.mjs';
 import {parseVideoRoute,videoRoute} from './video-route.mjs';
+import {VideoRecommendationWorkspace} from './video-recommendation-workspace.jsx';
+import {VideoCategoryWorkspace} from './video-category-workspace.jsx';
 import {VideoWorkspace} from './video-workspace.jsx';
 import {parseProductReviewRoute,productReviewRoute} from './product-review-route.mjs';
 import {unfinishedCatalogReviews} from './dashboard-model.mjs';
@@ -152,6 +157,7 @@ const secondaryIcons={
   'contribution-1':WalletOutlined,
   'contribution-2':AccountBookOutlined,
   'contribution-3':SettingOutlined,
+  gifts:GiftOutlined,
 
   'vouchers-1':WalletOutlined,
   'vouchers-2':ScheduleOutlined,
@@ -159,6 +165,7 @@ const secondaryIcons={
 
   'tasks-1':CheckSquareOutlined,
   'tasks-2':AuditOutlined,
+  'tasks-3':CheckSquareOutlined,
 
   'ads-1':PictureOutlined,
   'ads-2':AuditOutlined,
@@ -173,6 +180,9 @@ const secondaryIcons={
   'video-3':PlayCircleOutlined,
   'video-4':HistoryOutlined,
   'video-5':InboxOutlined,
+  'video-6':InboxOutlined,
+  'video-8':PlayCircleOutlined,
+  'video-7':PlayCircleOutlined,
 
   'otc-1':SafetyCertificateOutlined,
   'otc-2':FileProtectOutlined,
@@ -194,7 +204,7 @@ const secondaryIcons={
 const menuLabel=(m,badge=0)=><span data-testid={'nav-'+m.key}>{m.label}{badge>0?<Badge count={badge} size="small" overflowCount={99} style={{marginInlineStart:8}}/>:null}</span>;
 const menuItems=(pendingReviews=0,pendingCatalog=0)=>menus.map((m,i)=>({key:m.key,label:menuLabel(m),icon:React.createElement(icons[m.key]||AppstoreOutlined,{'aria-hidden':true}),...(m.children.length?{children:m.children.map(c=>({...c,label:menuLabel(c,c.key==='products-9'?pendingReviews:c.key==='products-10'?pendingCatalog:0)}))}: {})}));
 const catalogReviewHash=hash=>String(hash).startsWith('#/catalog-reviews');
-function App(){const[product,setProduct]=useState(()=>parseProductRoute(location.hash));const[user,setUser]=useState(()=>parseUserRoute(location.hash));const[video,setVideo]=useState(()=>parseVideoRoute(location.hash));const[userFilters,setUserFilters]=useState({keyword:'',status:''});const[productFilters,setProductFilters]=useState({});const[active,setActive]=useState(()=>parseHomeBannerRoute(location.hash)?'ads-4':parseProductReviewRoute(location.hash)?'products-9':catalogReviewHash(location.hash)?'products-10':parseProductRoute(location.hash)?'products-1':parseUserRoute(location.hash)?'users-1':parseVideoRoute(location.hash)?'video-1':parseLegalRoute(location.hash)?'settings-4':brandHash(location.hash)?'products-brand':categoryHash(location.hash)?'products-8':'dashboard');
+function App(){const[product,setProduct]=useState(()=>parseProductRoute(location.hash));const[user,setUser]=useState(()=>parseUserRoute(location.hash));const[video,setVideo]=useState(()=>parseVideoRoute(location.hash));const[userFilters,setUserFilters]=useState({keyword:'',status:''});const[productFilters,setProductFilters]=useState({});const[active,setActive]=useState(()=>parseHomeBannerRoute(location.hash)?'ads-4':parseProductReviewRoute(location.hash)?'products-9':catalogReviewHash(location.hash)?'products-10':parseProductRoute(location.hash)?'products-1':parseUserRoute(location.hash)?'users-1':parseVideoRoute(location.hash)?'video-1':parseLegalRoute(location.hash)?'settings-4':giftPageKey(location.hash)?giftPageKey(location.hash):parseRulesRoute(location.hash)?'contribution-3':brandHash(location.hash)?'products-brand':categoryHash(location.hash)?'products-8':'dashboard');
 const userListRoute=useRef(userRoute());
 const productListRoute=useRef(productRoute());
 const workspaceScroll=useRef(new Map());
@@ -347,6 +357,11 @@ if(dirty.current&&!(await businessDialog.leave(dirtyKind.current==='video'||dirt
 }
 },[]);
 const setRoute=useCallback((next,replace=false)=>{history[replace?'replaceState':'pushState'](null,'',next);currentHash.current=location.hash;setProduct(parseProductRoute(location.hash));setUser(parseUserRoute(location.hash));setVideo(parseVideoRoute(location.hash));setActive(parseUserRoute(location.hash)?'users-1':parseVideoRoute(location.hash)?'video-1':'products-1');},[]);
+const onGiftRouteChange=useCallback(()=>{
+ currentHash.current=location.hash;
+ const key=giftPageKey(location.hash);
+ if(key)setActive(key);
+},[]);
 const syncRoute=useCallback(async ()=>{if(location.hash===currentHash.current)return;
 const requestedHash=location.hash;
 const previousHash=currentHash.current;
@@ -367,7 +382,7 @@ history.replaceState(
  null,'',
  requestedHash||location.pathname+location.search
 );
-currentHash.current=location.hash;const next=parseProductRoute(location.hash),u=parseUserRoute(location.hash),v=parseVideoRoute(location.hash),pr=parseProductReviewRoute(location.hash),legal=parseLegalRoute(location.hash),category=categoryHash(location.hash),banner=parseHomeBannerRoute(location.hash);setProduct(next);setUser(u);setVideo(v);setActive(banner?'ads-4':pr?'products-9':catalogReviewHash(location.hash)?'products-10':next?'products-1':u?'users-1':v?'video-1':legal?'settings-4':brandHash(location.hash)?'products-brand':category?'products-8':'dashboard');},[mayLeave]);
+currentHash.current=location.hash;const next=parseProductRoute(location.hash),u=parseUserRoute(location.hash),v=parseVideoRoute(location.hash),pr=parseProductReviewRoute(location.hash),legal=parseLegalRoute(location.hash),category=categoryHash(location.hash),banner=parseHomeBannerRoute(location.hash);setProduct(next);setUser(u);setVideo(v);setActive(banner?'ads-4':pr?'products-9':catalogReviewHash(location.hash)?'products-10':next?'products-1':u?'users-1':v?'video-1':legal?'settings-4':giftPageKey(location.hash)?giftPageKey(location.hash):parseRulesRoute(location.hash)?'contribution-3':brandHash(location.hash)?'products-brand':category?'products-8':'dashboard');if(parseGiftsRoute(location.hash))window.dispatchEvent(new Event('ve-gift-route'));},[mayLeave]);
 useEffect(()=>{const unload=e=>{if(dirty.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',unload);window.addEventListener('hashchange',syncRoute);window.addEventListener('popstate',syncRoute);return()=>{window.removeEventListener('beforeunload',unload);window.removeEventListener('hashchange',syncRoute);window.removeEventListener('popstate',syncRoute);};},[syncRoute]);
 const navigate=useCallback(async key=>{if(!(await mayLeave()))return false;if(key==='products-1'){setRoute(productListRoute.current);}else if(key==='users-1'){setRoute(userListRoute.current);}else if(key==='video-1'){setRoute(videoRoute());}else if(key==='products-9'){history.pushState(null,'',productReviewRoute());currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('products-9');}else if(key==='products-10'){history.pushState(null,'','#/catalog-reviews');currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('products-10');}else if(key==='products-brand'){
 history.pushState(null,'','#/brands');
@@ -376,7 +391,7 @@ setProduct(null);
 setUser(null);
 setVideo(null);
 setActive('products-brand');
-}else if(key==='products-8'){history.pushState(null,'','#/categories');currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('products-8');}else if(key==='ads-4'){history.pushState(null,'',homeBannerRoute());currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('ads-4');}else{if(parseProductRoute(location.hash)||catalogReviewHash(location.hash)||parseUserRoute(location.hash)||parseVideoRoute(location.hash)||parseProductReviewRoute(location.hash)||parseRulesRoute(location.hash)||parseLegalRoute(location.hash)||parseHomeBannerRoute(location.hash)||categoryHash(location.hash)||brandHash(location.hash))history.replaceState(null,'',location.pathname+location.search);currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive(key);}return true;},[mayLeave,setRoute]);
+}else if(key==='products-8'){history.pushState(null,'','#/categories');currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('products-8');}else if(key==='ads-4'){history.pushState(null,'',homeBannerRoute());currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('ads-4');}else if(key==='contribution-3'){history.pushState(null,'',rulesRoute());currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive('contribution-3');}else if(['gifts','member-gift','identity-review','gift-settlement'].includes(key)){history.pushState(null,'',giftMenuRoute(key));currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive(key);}else{if(parseProductRoute(location.hash)||catalogReviewHash(location.hash)||parseUserRoute(location.hash)||parseVideoRoute(location.hash)||parseProductReviewRoute(location.hash)||parseGiftsRoute(location.hash)||parseRulesRoute(location.hash)||parseLegalRoute(location.hash)||parseHomeBannerRoute(location.hash)||categoryHash(location.hash)||brandHash(location.hash))history.replaceState(null,'',location.pathname+location.search);currentHash.current=location.hash;setProduct(null);setUser(null);setVideo(null);setActive(key);}return true;},[mayLeave,setRoute]);
 const pageUser=useCallback((page,size)=>{userListRoute.current=userRoute(null,page,size);setRoute(userListRoute.current,true);},[setRoute]);
 const filterUser=useCallback(filters=>{setUserFilters(filters);userListRoute.current=userRoute(null,1,parseUserRoute(location.hash)?.size||10);setRoute(userListRoute.current,true);},[setRoute]);
 const openUser=useCallback(async (id,page,size)=>{if(!(await mayLeave()))return;history.replaceState(null,'',userRoute(null,page,size));setRoute(userRoute(id,page,size));},[mayLeave,setRoute]);
@@ -406,7 +421,7 @@ const saved=useCallback((id,merchant,revision)=>{dirty.current=false;setSavedNot
 const[pendingReviews,setPendingReviews]=useState(0);const[pendingCatalog,setPendingCatalog]=useState(0);const[visited,setVisited]=useState(['dashboard']);useEffect(()=>{setVisited(previous=>previous.includes(active)?previous:[...previous,active]);},[active]);const[collapsed,setCollapsed]=useState(false);const [openMenus,setOpenMenus]=useState(()=>menus.filter(m=>m.children.some(c=>c.key===active)).map(m=>m.key));useEffect(()=>{const group=menus.find(m=>m.children.some(c=>c.key===active));if(group)setOpenMenus(previous=>previous.includes(group.key)?previous:[...previous,group.key]);},[active]);const{session,enter,forget,restoring,restoreError,retryRestore}=usePersistedSession();const[logoutError,setLogoutError]=useState('');const[logoutBusy,setLogoutBusy]=useState(false);const clear=useCallback(()=>{setVisited(['dashboard']);setOpenMenus([]);setPendingReviews(0);setPendingCatalog(0);dirty.current=false;setSavedNotice('');forget();
     workspaceScroll.current.clear();
     productListRoute.current=productRoute();
-    userListRoute.current=userRoute();setUserFilters({keyword:'',status:''});setProductFilters({});setActive(parseHomeBannerRoute(location.hash)?'ads-4':parseProductReviewRoute(location.hash)?'products-9':catalogReviewHash(location.hash)?'products-10':parseProductRoute(location.hash)?'products-1':parseUserRoute(location.hash)?'users-1':parseVideoRoute(location.hash)?'video-1':parseLegalRoute(location.hash)?'settings-4':brandHash(location.hash)?'products-brand':categoryHash(location.hash)?'products-8':'dashboard');setLogoutError('');},[forget]);
+    userListRoute.current=userRoute();setUserFilters({keyword:'',status:''});setProductFilters({});setActive(parseHomeBannerRoute(location.hash)?'ads-4':parseProductReviewRoute(location.hash)?'products-9':catalogReviewHash(location.hash)?'products-10':parseProductRoute(location.hash)?'products-1':parseUserRoute(location.hash)?'users-1':parseVideoRoute(location.hash)?'video-1':parseLegalRoute(location.hash)?'settings-4':giftPageKey(location.hash)?giftPageKey(location.hash):parseRulesRoute(location.hash)?'contribution-3':brandHash(location.hash)?'products-brand':categoryHash(location.hash)?'products-8':'dashboard');setLogoutError('');},[forget]);
 useEffect(()=>{if(!session?.token||!session.me?.permissions?.includes(pagePermission('products-9'))){setPendingReviews(0);return;}const ctrl=new AbortController();api('admin/product-reviews?page=1&page_size=1&state=pending',{token:session.token,signal:ctrl.signal}).then(data=>{if(!ctrl.signal.aborted&&Number.isSafeInteger(data?.total)&&data.total>=0)setPendingReviews(data.total);}).catch(()=>{});return()=>ctrl.abort();},[session,active]);useEffect(()=>{if(!session?.token||!session.me?.permissions?.includes(pagePermission('products-10'))){setPendingCatalog(0);return;}const ctrl=new AbortController();(async()=>{let pending=0,page=1,total=0;do{const data=await api('admin/products/v2/review-candidates?page='+page+'&page_size=100',{token:session.token,signal:ctrl.signal});if(!Array.isArray(data?.items)||!Number.isSafeInteger(data.total)||data.total<0)return;total=data.total;pending+=unfinishedCatalogReviews(data.items);if(!data.items.length)break;page+=1;}while((page-1)*100<total&&page<=20);if(!ctrl.signal.aborted)setPendingCatalog(pending);})().catch(()=>{});return()=>ctrl.abort();},[session,active]);async function logout(){if(!(await mayLeave()))return;setLogoutBusy(true);try{await api('auth/logout',{token:session.token,body:{}});clear();}catch(e){if(e.status===401)clear();else setLogoutError('退出未确认，请重试');}finally{setLogoutBusy(false);}}if(restoring||restoreError)return <SessionRestoreScreen error={restoreError} onRetry={retryRestore}/>;if(!session)return <Login title={title} onLogin={enter}/>;const parent=menus.find(m=>m.key===active||m.children.some(c=>c.key===active));const name=parent?.children.find(c=>c.key===active)?.label||parent?.label||'仪表盘';const allowed=key=>!livePages[key]||session.me.permissions?.includes(pagePermission(key));const tabs=[...new Set([...visited,active])].filter(allowed).map(key=>({key,label:menus.flatMap(m=>[m,...m.children]).find(m=>m.key===key)?.label||key}));
 async function closeWorkspaceTabs(keys){
     const removed=new Set(
@@ -545,9 +560,9 @@ return <ConfigProvider theme={{token:{colorPrimary:'#0055ff',borderRadius:4,bord
 <aside className="v3-navigation">
   <nav className="v3-primary" aria-label="平台管理导航">
     <div className="v3-logo" title="价值电商平台"><span className="v3-brand-mark">VE</span></div>
-    {menus.filter(m=>m.children.length
+    {menus.filter(m=>m.key==='dashboard'||(m.children.length
       ?m.children.some(c=>allowed(c.key))
-      :allowed(m.key)).map(m=>{
+      :allowed(m.key))).map(m=>{
       const selected=parent?.key===m.key;
       const Icon=icons[m.key]||AppstoreOutlined;
       const shortLabels={
@@ -569,6 +584,11 @@ return <ConfigProvider theme={{token:{colorPrimary:'#0055ff',borderRadius:4,bord
         aria-current={selected?'page':undefined}
         className={'v3-primary-item'+(selected?' is-active':'')}
         onClick={async ()=>{
+          if(m.key==='dashboard'){
+            if(active!=='dashboard'&&(await navigate('dashboard'))===false)return;
+            setCollapsed(false);
+            return;
+          }
           if(selected){
             setCollapsed(false);
             return;
@@ -612,7 +632,7 @@ return <ConfigProvider theme={{token:{colorPrimary:'#0055ff',borderRadius:4,bord
     </aside>
   }
 </aside>
-<Layout><Header className="topbar"><Space><Button type="text" aria-label="切换菜单" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)}/><Breadcrumb items={[{title:<Button type="link" size="small" onClick={()=>navigate('dashboard')}>首页</Button>},...(parent&&parent.key!==active?[{title:parent.label}]:[]),{title:name},...(product?.mode&&active==='products-1'?[{title:({'new':'新增商品',edit:'编辑商品',draft:'编辑商品草稿',drafts:'商品草稿列表'})[product.mode]}]:product?.id&&active==='products-1'?[{title:'商品详情'}]:user?.id&&active==='users-1'?[{title:'用户详情'}]:video?.id&&active==='video-1'?[{title:'视频审核详情'}]:parseProductReviewRoute(location.hash)?.id&&active==='products-9'?[{title:'商品评价审核详情'}]:[])]}/></Space><Space>
+<Layout><Header className="topbar"><Space><Button type="text" aria-label="切换菜单" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)}/><Breadcrumb items={[{title:<Button type="link" size="small" onClick={()=>navigate('dashboard')}>首页</Button>},...(parent&&parent.key!==active?[{title:parent.label}]:[]),{title:name},...(product?.mode&&active==='products-1'?[{title:({'new':'新增商品',edit:'编辑商品',draft:'编辑商品草稿',drafts:'商品草稿列表'})[product.mode]}]:product?.id&&active==='products-1'?[{title:'商品详情'}]:user?.id&&active==='users-1'?[{title:'用户详情'}]:video?.id&&active==='video-1'?[{title:'视频审核详情'}]:parseProductReviewRoute(location.hash)?.id&&active==='products-9'?[{title:'商品评价审核详情'}]:parseGiftsRoute(location.hash)?.kind==='product'?[{title:parseGiftsRoute(location.hash).id?'编辑礼包商品':'关联礼包商品'}]:parseGiftsRoute(location.hash)?.kind==='reward'?[{title:'消费值奖励配置'}]:parseGiftsRoute(location.hash)?.kind==='member'?[{title:'会员大礼包配置'}]:parseGiftsRoute(location.hash)?.kind==='identity'?[{title:'实名审核记录'}]:[])]}/></Space><Space>
     <Button
       type="text"
       className="v3-header-tool"
@@ -688,5 +708,10 @@ return <ConfigProvider theme={{token:{colorPrimary:'#0055ff',borderRadius:4,bord
       onWheel={cancelScrollRestore}
       onPointerDown={cancelScrollRestore}
       onTouchStart={cancelScrollRestore}
-    >{active==='dashboard'?<Dashboard token={session.token} permissions={session.me.permissions} onNavigate={navigate} onExpired={clear}/>:livePages[active]&&session.me.permissions?.includes(pagePermission(active))?active==='users-2'?<MembershipTiers token={session.token} onExpired={clear}/>:active==='users-3'?<AccountWorkspace token={session.token} onExpired={clear}/>:active==='users-4'?<SupportInquiryWorkspace token={session.token} onExpired={clear} onDirty={onSupportDirty}/>:active==='users-1'&&user?.id?<UserDetail key={user.id} id={user.id} token={session.token} onExpired={clear} onBack={backUser}/>:active==='users-1'?<UserList key="users-list" route={user} filters={userFilters} onFilters={filterUser} onPage={pageUser} onOpen={openUser} token={session.token} onExpired={clear}/>:active==='products-1'&&product?.mode==='drafts'?<ProductDraftList token={session.token} onExpired={clear} onBack={backProduct} onOpen={(id,merchant)=>openEditor('draft',id,merchant,product.page,product.size)}/>:active==='products-1'&&product?.mode?<ProductEditor key={product.mode+':'+(product.id||'')+':'+(product.merchant||'')} route={product} token={session.token} onExpired={clear} onBack={backProduct} onSaved={saved} onDirty={onDirty} savedNotice={savedNotice}/>:active==='products-1'&&product?.id?<ProductDetailPage key={product.id} id={product.id} page={product.page} size={product.size} token={session.token} onExpired={clear} onBack={backProduct} onEdit={(id,merchant)=>openEditor('edit',id,merchant,product.page,product.size)}/>:active==='products-10'?<CatalogReviewWorkspace token={session.token} onExpired={clear} onBack={()=>{location.hash=productRoute();}} onOpenProduct={id=>openProduct(id,1,10)}/>:active==='products-1'?<ProductList route={product} filters={productFilters} onFilters={filterProduct} onPage={pageProduct} onOpen={openProduct} onOpenEditor={openEditor} token={session.token} onExpired={clear}/>:active==='merchants-1'?<OnboardingWorkspace token={session.token} onExpired={clear}/>:active==='providers-1'?<ProviderWorkspace token={session.token} onExpired={clear}/>:active==='orders-1'?<OrderWorkspace token={session.token} onExpired={clear}/>:active==='orders-2'?<RefundWorkspace token={session.token} onExpired={clear}/>:active==='orders-3'?<ShipmentWorkspace token={session.token} onExpired={clear}/>:active==='settings-5'?<SmsConfigWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='orders-4'?<PaymentChannelWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='contribution-1'?<ContributionWorkspace token={session.token} onExpired={clear} portal="admin"/>:active==='contribution-3'?<RulesWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='vouchers-1'?<VoucherWorkspace token={session.token} onExpired={clear} portal="admin"/>:active==='finance-1'?<SettlementWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='finance-2'?<ReconciliationWorkspace token={session.token} onExpired={clear} portal="admin"/>:active==='grid-3'?<LocalLifeWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='grid-4'?<FoodWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='settings-4'?<LegalDocsWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='ads-4'?<HomeBannersWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='products-brand'?<BrandWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='products-8'?<CategoryWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='video-1'?<VideoWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='products-9'?<ProductReviewWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:<LiveList key={active} page={active} token={session.token} onExpired={clear} initialPage={active==='products-1'?product?.page:undefined} initialSize={active==='products-1'?product?.size:undefined} onOpenProduct={openProduct} onOpenEditor={openEditor}/>:<><div className="head"><h1>{name}</h1><Tag color="blue">研发占位</Tag></div><div className="placeholder"><Empty description="该功能尚未实现，等待 API 与权限联调"/></div></>}</Content></Layout></Layout></ConfigProvider>}
+    >{active==='dashboard'?<Dashboard token={session.token} permissions={session.me.permissions} onNavigate={navigate} onExpired={clear}/>:livePages[active]&&session.me.permissions?.includes(pagePermission(active))?active==='tasks-3'?<DailySigninWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='users-2'?<MembershipTiers token={session.token} onExpired={clear}/>:active==='users-3'?<AccountWorkspace token={session.token} onExpired={clear}/>:active==='users-4'?<SupportInquiryWorkspace token={session.token} onExpired={clear} onDirty={onSupportDirty}/>:active==='users-1'&&user?.id?<UserDetail key={user.id} id={user.id} token={session.token} onExpired={clear} onBack={backUser}/>:active==='users-1'?<UserList key="users-list" route={user} filters={userFilters} onFilters={filterUser} onPage={pageUser} onOpen={openUser} token={session.token} onExpired={clear}/>:active==='products-1'&&product?.mode==='drafts'?<ProductDraftList token={session.token} onExpired={clear} onBack={backProduct} onOpen={(id,merchant)=>openEditor('draft',id,merchant,product.page,product.size)}/>:active==='products-1'&&product?.mode?<ProductEditor key={product.mode+':'+(product.id||'')+':'+(product.merchant||'')} route={product} token={session.token} onExpired={clear} onBack={backProduct} onSaved={saved} onDirty={onDirty} savedNotice={savedNotice}/>:active==='products-1'&&product?.id?<ProductDetailPage key={product.id} id={product.id} page={product.page} size={product.size} token={session.token} onExpired={clear} onBack={backProduct} onEdit={(id,merchant)=>openEditor('edit',id,merchant,product.page,product.size)}/>:active==='products-10'?<CatalogReviewWorkspace token={session.token} onExpired={clear} onBack={()=>{location.hash=productRoute();}} onOpenProduct={id=>openProduct(id,1,10)}/>:active==='products-1'?<ProductList route={product} filters={productFilters} onFilters={filterProduct} onPage={pageProduct} onOpen={openProduct} onOpenEditor={openEditor} token={session.token} onExpired={clear}/>:active==='merchants-1'?<OnboardingWorkspace token={session.token} onExpired={clear}/>:active==='providers-1'?<ProviderWorkspace token={session.token} onExpired={clear}/>:active==='orders-1'?<OrderWorkspace token={session.token} onExpired={clear}/>:active==='orders-2'?<RefundWorkspace token={session.token} onExpired={clear}/>:active==='orders-3'?<ShipmentWorkspace token={session.token} onExpired={clear}/>:active==='settings-5'?<SmsConfigWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='orders-4'?<PaymentChannelWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='contribution-1'?<ContributionWorkspace token={session.token} onExpired={clear} portal="admin"/>:active==='video-8'?<RewardVideoEditor
+        token={session.token}
+        onExpired={clear}
+        onDirty={onDirty}
+        onBack={()=>navigate('video-1')}
+      />:['gifts','member-gift','identity-review','gift-settlement'].includes(active)?<GiftZoneWorkspace key={active} mayLeave={mayLeave} onRouteChange={onGiftRouteChange} token={session.token} onExpired={clear} onDirty={onDirty} canEditCatalog={session.me.permissions?.includes(pagePermission('products-1'))===true}/>:active==='contribution-3'?<RulesWorkspace key={active} token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='vouchers-1'?<VoucherWorkspace token={session.token} onExpired={clear} portal="admin"/>:active==='finance-1'?<SettlementWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='finance-2'?<ReconciliationWorkspace token={session.token} onExpired={clear} portal="admin"/>:active==='grid-3'?<LocalLifeWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='grid-4'?<FoodWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='settings-4'?<LegalDocsWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='ads-4'?<HomeBannersWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='products-brand'?<BrandWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='products-8'?<CategoryWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='video-7'?<VideoRecommendationWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='video-6'?<VideoCategoryWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='video-1'?<VideoWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:active==='products-9'?<ProductReviewWorkspace token={session.token} onExpired={clear} onDirty={onDirty}/>:<LiveList key={active} page={active} token={session.token} onExpired={clear} initialPage={active==='products-1'?product?.page:undefined} initialSize={active==='products-1'?product?.size:undefined} onOpenProduct={openProduct} onOpenEditor={openEditor}/>:<><div className="head"><h1>{name}</h1><Tag color="blue">研发占位</Tag></div><div className="placeholder"><Empty description="该功能尚未实现，等待 API 与权限联调"/></div></>}</Content></Layout></Layout></ConfigProvider>}
 createRoot(document.getElementById('root')).render(<App/>);

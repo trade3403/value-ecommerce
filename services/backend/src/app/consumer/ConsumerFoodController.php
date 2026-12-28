@@ -32,7 +32,7 @@ final class ConsumerFoodController
         if (!$host || !$name || !$user || $password === false) {
             throw new \RuntimeException('Database unavailable');
         }
-        return new \PDO(
+        $db = new \PDO(
             "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4",
             $user,
             $password,
@@ -43,6 +43,8 @@ final class ConsumerFoodController
                 \PDO::ATTR_TIMEOUT => 3,
             ]
         );
+        $db->exec("SET time_zone='+00:00'");
+        return $db;
     }
 
     public static function categories(Request $request): Response
@@ -109,6 +111,51 @@ final class ConsumerFoodController
         }
     }
 
+
+    public static function intents(Request $request): Response
+    {
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+
+        $query = $request->get(false);
+
+        if (!is_array($query)
+            || array_diff(array_keys($query), ['page','page_size']) !== []
+            || trim((string)$request->getContent()) !== '') {
+            return self::error('INVALID_REQUEST', 422);
+        }
+
+        $page = $query['page'] ?? '1';
+        $size = $query['page_size'] ?? '20';
+
+        if ((!is_string($page) && !is_int($page))
+            || (!is_string($size) && !is_int($size))
+            || !preg_match('/^[1-9][0-9]{0,4}$/D', (string)$page)
+            || !preg_match('/^[1-9][0-9]{0,2}$/D', (string)$size)
+            || (int)$page > 10000 || (int)$size > 100) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+
+        try {
+            require_once dirname(__DIR__).'/FoodBrandOps.php';
+
+            $data = \app\FoodBrandOps::listIntents(
+                $ctx['db'],
+                (int)$ctx['session']['user_id'],
+                (int)$page,
+                (int)$size
+            );
+
+            return self::reply(['data'=>$data]);
+        } catch (\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (\Throwable $e) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
     public static function order(Request $request): Response
     {
         $ctx = ConsumerAuthService::consumerContext($request);
@@ -121,7 +168,8 @@ final class ConsumerFoodController
             return self::error('INVALID_REQUEST', 422);
         }
         $item = isset($body['item_public_id']) && is_string($body['item_public_id']) ? $body['item_public_id'] : null;
-        $qty = isset($body['quantity']) ? (int) $body['quantity'] : 1;
+        $qty = $body['quantity'] ?? 1;
+        if (!is_int($qty) || $qty < 1 || $qty > 99) return self::error('INVALID_REQUEST', 422);
         $note = isset($body['note']) && is_string($body['note']) ? $body['note'] : '';
         try {
             require_once dirname(__DIR__).'/FoodBrandOps.php';
@@ -130,6 +178,7 @@ final class ConsumerFoodController
         } catch (InvalidArgumentException) {
             return self::error('INVALID_REQUEST', 422);
         } catch (DomainException $e) {
+            if ($e->getMessage() === 'IDEMPOTENCY_CONFLICT') return self::error('IDEMPOTENCY_CONFLICT', 409);
             return self::error($e->getMessage() === 'FOOD_ORDER_DISABLED' ? 'CAPABILITY_DISABLED' : 'SERVICE_UNAVAILABLE', 503);
         } catch (\RuntimeException $e) {
             return self::error($e->getMessage() === 'NOT_FOUND' ? 'NOT_FOUND' : 'SERVICE_UNAVAILABLE', $e->getMessage() === 'NOT_FOUND' ? 404 : 503);

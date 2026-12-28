@@ -87,7 +87,37 @@ render:(_,r)=><div className="order-product-with-cover">
  name={r.product_name_snapshot||r.sku_name_snapshot}
 />
 <div style={{minWidth:180}}>
-<div style={{fontWeight:500}}>{text(r.product_name_snapshot||r.sku_name_snapshot)}</div><div style={{fontSize:12,color:'#595959',marginTop:4}}>规格：{text(r.spec_label_snapshot)}</div></div></div>},{title:'SKU货号',dataIndex:'sku_code_snapshot',render:text},{title:'单价',dataIndex:'unit_price',align:'right',render:v=>v==null?'—':'¥'+v},{title:'数量',dataIndex:'quantity',render:text},{title:'小计',dataIndex:'line_amount',align:'right',render:v=>v==null?'—':'¥'+v}]}/></Card>
+<div style={{fontWeight:500}}>{text(r.product_name_snapshot||r.sku_name_snapshot)}</div><div style={{fontSize:12,color:'#595959',marginTop:4}}>规格：{text(r.spec_label_snapshot)}</div>
+{Array.isArray(r.gift_snapshot?.items) && (
+  <div style={{
+    marginTop:8,padding:'10px 12px',
+    background:'#f5f7fa',
+    border:'1px solid #e8ebf0',
+    borderRadius:8,
+    maxWidth:360,whiteSpace:'normal'
+  }}>
+    <div style={{fontWeight:600,marginBottom:6}}>
+      下单时礼包内容
+    </div>
+    {r.gift_snapshot.items.map(part=>(
+      <div key={part.sku_id} style={{
+        display:'flex',
+        justifyContent:'space-between',
+        gap:12,fontSize:13,lineHeight:1.8
+      }}>
+        <span style={{overflowWrap:'anywhere'}}>
+          {part.product_name} {part.spec_label||''}
+        </span>
+        <span style={{flexShrink:0}}>
+          ×{part.total_quantity}
+        </span>
+      </div>
+    ))}
+    {!r.gift_snapshot.items.length &&
+      <div>无独立组合商品清单</div>}
+  </div>
+)}
+</div></div>},{title:'SKU货号',dataIndex:'sku_code_snapshot',render:text},{title:'单价',dataIndex:'unit_price',align:'right',render:v=>v==null?'—':'¥'+v},{title:'数量',dataIndex:'quantity',render:text},{title:'小计',dataIndex:'line_amount',align:'right',render:v=>v==null?'—':'¥'+v}]}/></Card>
 <div className="order-remarks-grid">
 <Card id="v3-order-message" title="买家留言">
      <div style={{

@@ -104,8 +104,9 @@
 }
 
 .ll-location-btn {
-  width: calc(var(--or) * 142);
-  min-height: calc(var(--or) * 52);
+  width: max(calc(var(--or) * 142), 48px);
+  min-width: 48px;
+  min-height: 48px;
   border-radius: calc(var(--or) * 26);
   flex-shrink: 0;
   font-size: calc(var(--or) * 25);
@@ -118,7 +119,8 @@
 
 .ll-search {
   margin: calc(var(--or) * 18) calc(var(--or) * 17) 0;
-  height: calc(var(--or) * 66);
+  min-height: 48px;
+  height: max(calc(var(--or) * 66), 48px);
   background: #fff;
   border-radius: calc(var(--or) * 33);
   display: flex;
@@ -144,8 +146,10 @@
 }
 
 .ll-search-btn {
-  width: calc(var(--or) * 128);
-  height: calc(var(--or) * 53);
+  width: max(calc(var(--or) * 128), 48px);
+  min-width: 48px;
+  min-height: 48px;
+  height: auto;
   border-radius: calc(var(--or) * 27);
   font-size: calc(var(--or) * 26);
   flex-shrink: 0;
@@ -178,7 +182,7 @@
 .ll-category {
   flex: 1;
   min-width: 0;
-  min-height: calc(var(--or) * 141);
+  min-height: max(calc(var(--or) * 141), 48px);
   border-radius: calc(var(--or) * 22);
   background: #fff8f6;
   display: flex;
@@ -215,7 +219,7 @@
 }
 
 .ll-retry {
-  min-height: calc(var(--or) * 72);
+  min-height: max(calc(var(--or) * 72), 48px);
   padding: 0 calc(var(--or) * 28);
   border-radius: calc(var(--or) * 36);
   background: #e60012;
@@ -294,6 +298,20 @@
   overflow-wrap: anywhere;
 }
 
+.ll-card-store {
+  font-size: calc(var(--or) * 22);
+  color: #595959;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ll-card-price {
+  font-size: calc(var(--or) * 28);
+  font-weight: 700;
+  color: #c5221f;
+  line-height: 1.3;
+}
+
 .ll-card-desc {
   font-size: calc(var(--or) * 23);
   color: #444;
@@ -302,15 +320,16 @@
 }
 
 .ll-card-note {
-  font-size: calc(var(--or) * 20);
+  font-size: max(calc(var(--or) * 20), 12px);
   color: #666;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .ll-service-btn {
-  width: calc(var(--or) * 145);
-  min-height: calc(var(--or) * 46);
+  width: max(calc(var(--or) * 145), 48px);
+  min-width: 48px;
+  min-height: 48px;
   border-radius: calc(var(--or) * 23);
   font-size: calc(var(--or) * 23);
   flex-shrink: 0;

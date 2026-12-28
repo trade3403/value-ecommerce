@@ -149,6 +149,7 @@ final class VideoPlaybackService
              JOIN video_versions v ON v.merchant_id=c.merchant_id AND v.video_id=c.id
              WHERE c.id=CAST(? AS UNSIGNED)
                AND BINARY c.state='published' AND BINARY v.state='published'
+               AND BINARY v.video_purpose='ordinary'
                AND m.status=1 AND BINARY m.review_status='approved' AND m.approved_at IS NOT NULL
                AND m.approved_at<=UTC_TIMESTAMP() AND m.closed_at IS NULL
                AND EXISTS (SELECT 1 FROM video_review_requests r WHERE r.merchant_id=v.merchant_id AND r.version_id=v.id AND BINARY r.state='approved')

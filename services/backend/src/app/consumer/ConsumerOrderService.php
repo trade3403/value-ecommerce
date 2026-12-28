@@ -3,8 +3,11 @@ declare(strict_types=1);
 
 namespace app\consumer;
 
+use app\BeijingTime;
 use app\ConsumerCatalogRead;
 use PDO;
+
+require_once dirname(__DIR__).'/BeijingTime.php';
 use think\Request;
 use think\Response;
 
@@ -93,11 +96,11 @@ final class ConsumerOrderService
             }
             if ($from !== null) {
                 $scope .= ' AND o.created_at >= ?';
-                $bindings[] = $from . ' 00:00:00';
+                $bindings[] = BeijingTime::utcStartOfDay($from);
             }
             if ($to !== null) {
-                $scope .= ' AND o.created_at <= ?';
-                $bindings[] = $to . ' 23:59:59';
+                $scope .= ' AND o.created_at < ?';
+                $bindings[] = BeijingTime::utcStartOfNextDay($to);
             }
             if ($keyword !== '') {
                 $scope .= ' AND (
@@ -203,6 +206,15 @@ final class ConsumerOrderService
             $total = (int) $count->fetchColumn();
             $covers = [];
             $order['items'] = self::orderItems($db, (string) $order['merchant_id'], (string) $order['id'], $size, ($page - 1) * $size, $covers);
+
+            require_once dirname(__DIR__).'/OrderGiftSnapshotRead.php';
+
+            $order['items'] = \app\OrderGiftSnapshotRead::attach(
+                $db,
+                (string)$order['merchant_id'],
+                (string)$order['id'],
+                $order['items']
+            );
             $order['items_page'] = $page;
             $order['items_page_size'] = $size;
             $order['items_total'] = $total;

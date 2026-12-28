@@ -74,7 +74,7 @@
               </view>
               <text class="fr-content">{{ item.content }}</text>
               <view class="fr-record-foot">
-                <text class="fr-date">{{ item.created_at_label || item.created_at || '' }}</text>
+                <text class="fr-date">{{ formatDisplayTime(item.created_at || item.created_at_label, '') }}</text>
                 <image class="fr-chevron" :src="icon('chevron')" mode="aspectFit" aria-hidden="true" />
               </view>
             </HomeButton>
@@ -110,6 +110,7 @@ import AppPagination from './AppPagination.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 const DEFAULT_FILTERS = [
   { id: 'all', label: '全部' },

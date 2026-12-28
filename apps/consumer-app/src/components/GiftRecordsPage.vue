@@ -47,8 +47,9 @@
                 <text class="rwr-title">{{ item.title }}</text>
               </view>
               <text class="rwr-status" :class="`is-${item.status_tone}`">领取状态：{{ item.status_label }}</text>
-              <text class="rwr-meta">时间：{{ item.created_at_label || '以服务端为准' }}</text>
-              <text class="rwr-hint">{{ item.note || '无确认记录不得模拟领取' }}</text>
+              <text class="rwr-meta">时间：{{ formatDisplayTime(item.created_at || item.created_at_label, '以服务端为准') }}</text>
+              <text class="rwr-meta">奖励：{{ item.reward_kind_label || '' }} {{ item.reward_units || '' }}</text>
+              <text class="rwr-hint">{{ item.note || '领取成功后奖励已发放到账户' }}</text>
             </HomeButton>
           </template>
           <AppPagination
@@ -72,7 +73,7 @@
 import {showConsumerToast} from "../utils/consumer-toast.js";
 
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
@@ -80,12 +81,12 @@ import AppPagination from './AppPagination.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
+import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../utils/consumer-login.js'
 
 const DEFAULT_FILTERS = [
   { id: 'all', label: '全部' },
-  { id: 'pending', label: '待核验' },
-  { id: 'claimed', label: '已确认' },
-  { id: 'expired', label: '已失效' },
+  { id: 'claimed', label: '已领取' },
 ]
 
 const bootLoading = ref(false)
@@ -119,7 +120,7 @@ const fatalError = computed(() => {
 const emptyState = computed(() => {
   if (fatalError.value || items.value.length) return null
   return payload.value?.empty || (payload.value?.total === 0
-    ? { title: '暂无礼包记录', description: '确认领取后将显示在此；禁止模拟领取' }
+    ? { title: '暂无礼包记录', description: '领取成功后将显示在此' }
     : null)
 })
 
@@ -128,6 +129,10 @@ function icon(name) {
 }
 
 async function fetchPage(nextPage) {
+  if (needsConsumerLogin()) {
+    goConsumerLogin()
+    return
+  }
   bootLoading.value = true
   try {
     const data = await consumerApi.gifts.records({
@@ -152,6 +157,10 @@ async function fetchPage(nextPage) {
       }
     }
   } catch (err) {
+    if (isConsumerUnauthenticated(err)) {
+      goConsumerLogin()
+      return
+    }
     items.value = []
     payload.value = {
       query_ok: false,
@@ -195,6 +204,9 @@ onLoad((query) => {
   forceEmpty.value = query?.demo === 'empty' || query?.empty === '1'
   forceFail.value = query?.demo === 'error' || query?.query_failed === '1'
   forceUnavailable.value = query?.demo === 'unavailable' || query?.unavailable === '1'
+})
+
+onShow(() => {
   reload()
 })
 </script>

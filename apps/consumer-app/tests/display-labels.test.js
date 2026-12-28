@@ -78,7 +78,7 @@ test('voucher intent mapping never uses raw event codes as titles', () => {
   assert.equal(mapped.amount_label, '消费券')
   assert.equal(mapped.condition_label.includes('gift_grant'), false)
   assert.equal(mapped.condition_label, '已计入消费券账户')
-  assert.equal(mapped.expiry_label, '记录于 2026-12-21 07:23')
+  assert.equal(mapped.expiry_label, '记录于 2026-12-21 15:23')
 })
 
 test('customer errors never show raw API codes', () => {

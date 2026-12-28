@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace app;
 
+require_once __DIR__.'/BeijingTime.php';
+
 use PDO;
 use PDOException;
 use think\Request;
@@ -262,6 +264,36 @@ final class AuthApi
                     $db->rollBack();return self::error('NOT_FOUND',404);
                 }
             }
+
+            if ($kind==='merchant-stores' && $detail) {
+                if ($s['portal']!=='merchant'
+                    || $merchant===null) {
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $row=self::query(
+                    $db,
+                    "SELECT public_id,name,merchant_code,
+                     brand_name,description,status,
+                     review_status,approved_at
+                     FROM merchants WHERE id=?",
+                    [$merchant]
+                )->fetch();
+
+                if (!$row) {
+                    return self::error('NOT_FOUND',404);
+                }
+
+                $row['store_count']=(int)self::query(
+                    $db,
+                    'SELECT COUNT(*) FROM stores
+                     WHERE merchant_id=?',
+                    [$merchant]
+                )->fetchColumn();
+
+                return self::ok($row);
+            }
+
             if ($v2Catalog) return self::catalogV2($db,$request,$kind,$merchant,$detail);
             if ($kind==='provider-overview') {
                 $row=self::query($db,"SELECT CAST((SELECT COUNT(*) FROM provider_regions pr WHERE pr.provider_id=sp.id) AS CHAR) AS region_count,CAST((SELECT COUNT(*) FROM teams t WHERE t.provider_id=sp.id) AS CHAR) AS team_count,CAST((SELECT COUNT(*) FROM team_members tm WHERE tm.provider_id=sp.id) AS CHAR) AS membership_count FROM service_providers sp JOIN users u ON u.id=sp.user_id AND u.status=1 JOIN user_roles ur ON ur.user_id=sp.user_id JOIN roles ro ON ro.id=ur.role_id AND ro.scope='provider' AND ro.code='provider-owner' WHERE sp.user_id=? AND sp.status=1",[(int)$s['user_id']])->fetch();
@@ -434,6 +466,15 @@ final class AuthApi
                 $items=self::query($db,'SELECT id,sku_id,sku_name_snapshot,quantity,unit_price FROM order_items WHERE merchant_id=? AND order_id=? ORDER BY id LIMIT 101',$scope)->fetchAll();
                 $events=self::query($db,'SELECT e.id,e.from_status,e.to_status,e.created_at FROM order_status_events e WHERE e.merchant_id=? AND e.order_id=? ORDER BY e.id DESC LIMIT 101',$scope)->fetchAll();
                 $reservations=self::query($db,'SELECT sku_id,quantity,created_at,released_at FROM order_stock_reservations WHERE merchant_id=? AND order_id=? ORDER BY sku_id LIMIT 101',$scope)->fetchAll();
+
+                require_once __DIR__.'/OrderGiftSnapshotRead.php';
+
+                $items=OrderGiftSnapshotRead::attach(
+                    $db,
+                    (string)$order['merchant_id'],
+                    (string)$order['id'],
+                    $items
+                );
                 $shipments=[];
                 require_once __DIR__.'/OrderOpsRead.php';
                 if (OrderOpsRead::shipmentsAvailable($db)) {
@@ -460,7 +501,7 @@ final class AuthApi
             if (str_contains($kind,'refund-')) require_once __DIR__.'/RefundOpsRead.php';
             if (str_contains($kind,'shipment')) require_once __DIR__.'/FulfillmentOpsRead.php';
             if (str_contains($kind,'onboarding')) require_once __DIR__.'/MerchantOnboardingOps.php';
-            $refundState=null;$shipState=null;$orderStatus=null;$ledgerOwnerType=null;$ledgerAccountId=null;$reconState=null;$onboardStatus=null;$providerStatus=null;
+            $refundState=null;$shipState=null;$orderStatus=null;$orderStatusGroup=null;$orderStart=null;$orderEnd=null;$orderKeyword='';$ledgerOwnerType=null;$ledgerAccountId=null;$reconState=null;$onboardStatus=null;$providerStatus=null;
             if (in_array($kind,['admin-refund-requests','merchant-refund-requests'],true)) {
                 $rawState=$request->get('state');
                 if ($rawState!==null) {
@@ -478,8 +519,30 @@ final class AuthApi
             if (in_array($kind,['admin-orders','merchant-orders'],true)) {
                 $rawStatus=$request->get('status');
                 if ($rawStatus!==null) {
-                    if (!is_string($rawStatus)||!in_array($rawStatus,['draft','reserved','paid','shipped','received','cancelled','expired'],true)) return self::error('INVALID_REQUEST',422);
-                    $orderStatus=$rawStatus;
+                    if (!is_string($rawStatus)||!in_array($rawStatus,['draft','reserved','paid','shipped','received','cancelled','expired','business_all','pending_payment'],true)) return self::error('INVALID_REQUEST',422);
+                    if ($rawStatus==='pending_payment') $orderStatusGroup=['draft','reserved'];
+                    elseif ($rawStatus!=='business_all') $orderStatus=$rawStatus;
+                }
+                $validOrderDate=static function($value):bool {
+                    if (!is_string($value)||!preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D',$value)) return false;
+                    $date=\DateTimeImmutable::createFromFormat('!Y-m-d',$value,BeijingTime::zone());
+                    return $date!==false&&$date->format('Y-m-d')===$value&&$value>='2000-01-01'&&$value<='2099-12-31';
+                };
+                $rawStart=$request->get('start_date');
+                $rawEnd=$request->get('end_date');
+                if ($rawStart!==null) {
+                    if (!$validOrderDate($rawStart)) return self::error('INVALID_REQUEST',422);
+                    $orderStart=$rawStart;
+                }
+                if ($rawEnd!==null) {
+                    if (!$validOrderDate($rawEnd)) return self::error('INVALID_REQUEST',422);
+                    $orderEnd=$rawEnd;
+                }
+                if ($orderStart!==null&&$orderEnd!==null&&$orderStart>$orderEnd) return self::error('INVALID_REQUEST',422);
+                $rawKeyword=$request->get('keyword');
+                if ($rawKeyword!==null) {
+                    if (!is_string($rawKeyword)||preg_match('//u',$rawKeyword)!==1||preg_match('/[\x00-\x1f\x7f]/',$rawKeyword)||preg_match('/^.{0,100}$/usD',$rawKeyword)!==1) return self::error('INVALID_REQUEST',422);
+                    $orderKeyword=trim($rawKeyword);
                 }
             }
             if (in_array($kind,['admin-contribution-accounts','admin-voucher-accounts'],true)) {
@@ -520,14 +583,25 @@ final class AuthApi
                 }
             }
             if (str_contains($kind,'contribution-')||str_contains($kind,'voucher-accounts')||str_contains($kind,'reconciliation-')) require_once __DIR__.'/LedgerOpsRead.php';
+            $orderKeywordSql='(LOCATE(?,o.public_id)>0 OR EXISTS (SELECT 1 FROM order_items search_item WHERE search_item.merchant_id=o.merchant_id AND search_item.order_id=o.id AND (LOCATE(?,search_item.sku_name_snapshot)>0 OR LOCATE(?,IFNULL(search_item.product_name_snapshot,\'\'))>0 OR LOCATE(?,IFNULL(search_item.sku_code_snapshot,\'\'))>0)))';
             $adminOrdersSql='SELECT o.public_id,m.name AS merchant_name,o.status,o.total_amount,o.created_at FROM orders o JOIN merchants m ON m.id=o.merchant_id';
             $adminOrdersArgs=[];
-            if ($orderStatus!==null) {$adminOrdersSql.=' WHERE o.status=?';$adminOrdersArgs[]=$orderStatus;}
+            $adminOrderWhere=[];
+            if ($orderStatusGroup!==null) {$adminOrderWhere[]='o.status IN (?,?)';$adminOrdersArgs[]=$orderStatusGroup[0];$adminOrdersArgs[]=$orderStatusGroup[1];}
+            elseif ($orderStatus!==null) {$adminOrderWhere[]='o.status=?';$adminOrdersArgs[]=$orderStatus;}
+            if ($orderStart!==null) {$adminOrderWhere[]='o.created_at>=?';$adminOrdersArgs[]=BeijingTime::utcStartOfDay($orderStart);}
+            if ($orderEnd!==null) {$adminOrderWhere[]='o.created_at<?';$adminOrdersArgs[]=BeijingTime::utcStartOfNextDay($orderEnd);}
+            if ($orderKeyword!=='') {$adminOrderWhere[]=$orderKeywordSql;array_push($adminOrdersArgs,$orderKeyword,$orderKeyword,$orderKeyword,$orderKeyword);}
+            if ($adminOrderWhere) $adminOrdersSql.=' WHERE '.implode(' AND ',$adminOrderWhere);
             $adminOrdersSql.=' ORDER BY o.created_at DESC,o.id DESC';
-            $merchantOrdersSql='SELECT public_id,status,total_amount,created_at FROM orders WHERE merchant_id=?';
+            $merchantOrdersSql='SELECT o.public_id,o.status,o.total_amount,o.created_at FROM orders o WHERE o.merchant_id=?';
             $merchantOrdersArgs=[$merchant];
-            if ($orderStatus!==null) {$merchantOrdersSql.=' AND status=?';$merchantOrdersArgs[]=$orderStatus;}
-            $merchantOrdersSql.=' ORDER BY created_at DESC,id DESC';
+            if ($orderStatusGroup!==null) {$merchantOrdersSql.=' AND o.status IN (?,?)';$merchantOrdersArgs[]=$orderStatusGroup[0];$merchantOrdersArgs[]=$orderStatusGroup[1];}
+            elseif ($orderStatus!==null) {$merchantOrdersSql.=' AND o.status=?';$merchantOrdersArgs[]=$orderStatus;}
+            if ($orderStart!==null) {$merchantOrdersSql.=' AND o.created_at>=?';$merchantOrdersArgs[]=BeijingTime::utcStartOfDay($orderStart);}
+            if ($orderEnd!==null) {$merchantOrdersSql.=' AND o.created_at<?';$merchantOrdersArgs[]=BeijingTime::utcStartOfNextDay($orderEnd);}
+            if ($orderKeyword!=='') {$merchantOrdersSql.=' AND '.$orderKeywordSql;array_push($merchantOrdersArgs,$orderKeyword,$orderKeyword,$orderKeyword,$orderKeyword);}
+            $merchantOrdersSql.=' ORDER BY o.created_at DESC,o.id DESC';
             $query=match($kind) {
                 'admin-supply-suppliers'=>["SELECT CAST(s.id AS CHAR) AS id,m.public_id AS merchant_public_id,s.name AS supplier_name,s.state,s.created_at FROM supply_suppliers s JOIN merchants m ON m.id=s.merchant_id ORDER BY s.created_at DESC,s.id DESC",[]],
                 'admin-supply-mappings'=>["SELECT CAST(x.id AS CHAR) AS id,m.public_id AS merchant_public_id,s.name AS supplier_name,s.state AS supplier_state,x.external_sku_key,k.sku_code,p.name AS product_name,x.created_at FROM supply_sku_mappings x JOIN supply_suppliers s ON s.merchant_id=x.merchant_id AND s.id=x.supplier_id JOIN merchants m ON m.id=x.merchant_id JOIN product_skus k ON k.merchant_id=x.merchant_id AND k.id=x.sku_id JOIN products p ON p.merchant_id=k.merchant_id AND p.id=k.product_id ORDER BY x.created_at DESC,x.id DESC",[]],
@@ -1137,10 +1211,13 @@ final class AuthApi
             }
 
             $start=$query['start_date']??
-                gmdate('Y-m-d',time()-6*86400);
+                (new \DateTimeImmutable(
+                    BeijingTime::today().' 00:00:00',
+                    BeijingTime::zone()
+                ))->modify('-6 day')->format('Y-m-d');
 
             $end=$query['end_date']??
-                gmdate('Y-m-d');
+                BeijingTime::today();
 
             $validDate=static function($value):bool {
                 if (!is_string($value)
@@ -1153,7 +1230,7 @@ final class AuthApi
 
                 $date=\DateTimeImmutable::createFromFormat(
                     '!Y-m-d',$value,
-                    new \DateTimeZone('UTC')
+                    BeijingTime::zone()
                 );
 
                 return $date!==false
@@ -1165,18 +1242,12 @@ final class AuthApi
             if (!$validDate($start)
                 || !$validDate($end)
                 || $start>$end
-                || $end>gmdate('Y-m-d')) {
+                || $end>BeijingTime::today()) {
                 return self::error('INVALID_REQUEST',422);
             }
 
-            $from=$start.' 00:00:00';
-
-            $endDate=new \DateTimeImmutable(
-                $end,new \DateTimeZone('UTC')
-            );
-
-            $until=$endDate->modify('+1 day')
-                ->format('Y-m-d 00:00:00');
+            $from=BeijingTime::utcStartOfDay($start);
+            $until=BeijingTime::utcStartOfNextDay($end);
 
             if (strtotime($until.' UTC')-
                 strtotime($from.' UTC')>366*86400) {
@@ -1337,7 +1408,7 @@ final class AuthApi
                 'page_size'=>$size,
                 'start_date'=>$start,
                 'end_date'=>$end,
-                'timezone'=>'UTC',
+                'timezone'=>'Asia/Shanghai',
                 'scope'=>'authenticated_client_events',
                 'order_attribution_available'=>false,
                 'reward_verified'=>false
@@ -1348,6 +1419,624 @@ final class AuthApi
                 $db->rollBack();
             }
 
+            return self::error('SERVICE_UNAVAILABLE',503);
+        }
+    }
+
+    /* VE_VIDEO_CATEGORY_READ_FIELDS */
+    public static function merchantRewardCampaignAction(
+        Request $request,string $action
+    ):Response {
+        try {
+            $db=self::db();
+            $s=self::session($db,$request);
+
+            if (!$s) {
+                return self::error('UNAUTHENTICATED',401);
+            }
+
+            if (
+                $s['portal']!=='merchant'
+                ||$s['merchant_id']===null
+            ) {
+                return self::error('FORBIDDEN',403);
+            }
+
+            $merchant=(string)$s['merchant_id'];
+            $actor=(string)$s['user_id'];
+
+            $permissions=self::permissions(
+                $db,(int)$actor,'merchant',(int)$merchant
+            );
+
+            foreach ([
+                'merchant-ad-content',
+                'merchant-video-versions'
+            ] as $permission) {
+                if (!in_array(
+                    $permission,$permissions,true
+                )) {
+                    return self::error('FORBIDDEN',403);
+                }
+            }
+
+            require_once __DIR__.'/RewardCampaignPolicy.php';
+            require_once __DIR__.'/MerchantRewardMedia.php';
+            require_once __DIR__.'/RewardCampaignDraft.php';
+
+            $validId=static function(mixed $id):bool {
+                return is_string($id)
+                    &&preg_match(
+                        '/\A[1-9][0-9]{0,19}\z/D',$id
+                    )===1
+                    &&(
+                        strlen($id)<20
+                        ||strcmp(
+                            $id,'18446744073709551615'
+                        )<=0
+                    );
+            };
+
+            $query=$request->get();
+
+            if (!is_array($query)) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            if ($action==='policy') {
+                if ($query!==[]) {
+                    return self::error('INVALID_REQUEST',422);
+                }
+
+                $current=RewardCampaignPolicy::latest(
+                    $db,$merchant
+                );
+
+                return self::ok([
+                    'configured'=>$current!==null,
+                    'current'=>$current,
+                    'configuration_authorized'=>
+                        ($current['policy']['enabled']??false)
+                        ===true,
+                    'delivery_enabled'=>false,
+                    'reward_enabled'=>false
+                ]);
+            }
+
+            if ($action==='read') {
+                if (
+                    array_keys($query)!==['version_id']
+                    ||!$validId($query['version_id'])
+                ) {
+                    return self::error('INVALID_REQUEST',422);
+                }
+
+                $version=$query['version_id'];
+
+                $st=$db->prepare(
+                    "SELECT id FROM video_versions
+                     WHERE merchant_id=? AND id=?
+                       AND BINARY video_purpose='reward'"
+                );
+
+                $st->execute([$merchant,$version]);
+
+                if ($st->fetchColumn()===false) {
+                    return self::error('NOT_FOUND',404);
+                }
+
+                $st=$db->prepare(
+                    "SELECT CAST(id AS CHAR) AS id
+                     FROM reward_campaigns
+                     WHERE merchant_id=? AND version_id=?
+                       ORDER BY id DESC LIMIT 2"
+                );
+
+                $st->execute([$merchant,$version]);
+
+                $ids=$st->fetchAll(PDO::FETCH_COLUMN);
+
+                if (count($ids)>1) {
+                    return self::error(
+                        'SERVICE_UNAVAILABLE',503
+                    );
+                }
+
+                $item=$ids===[]?null:
+                    RewardCampaignDraft::read(
+                        $db,$merchant,(string)$ids[0]
+                    );
+
+                require_once __DIR__.'/RewardCampaignReview.php';
+
+                $review=$item===null?null:
+                    RewardCampaignReview::read(
+                        $db,$merchant,$item['id'],
+                        $item['revision']
+                    );
+
+                $policy=RewardCampaignPolicy::latest(
+                    $db,$merchant
+                );
+
+                $mediaReady=false;
+
+                try {
+                    MerchantRewardMedia::resolve(
+                        $db,$merchant,$version
+                    );
+
+                    $mediaReady=true;
+
+                } catch (\DomainException $e) {
+                    $mediaReady=false;
+                }
+
+                return self::ok([
+                    'version_id'=>$version,
+                    'item'=>$item,
+                    'review'=>$review,
+                    'policy'=>$policy,
+                    'media_binding_ready'=>$mediaReady,
+                    'configuration_authorized'=>
+                        ($policy['policy']['enabled']??false)
+                        ===true,
+                    'delivery_enabled'=>false,
+                    'reward_enabled'=>false,
+                    'budget_reserved'=>false
+                ]);
+            }
+
+            if ($action!=='save') {
+                return self::error('FORBIDDEN',403);
+            }
+
+            if ($query!==[]) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            $raw=$request->getContent();
+
+            if (
+                !is_string($raw)
+                ||strlen($raw)>16384
+            ) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            $body=json_decode(
+                $raw,true,32,JSON_THROW_ON_ERROR
+            );
+
+            $fields=[
+                'version_id',
+                'campaign_id',
+                'expected_revision',
+                'campaign_name',
+                'config'
+            ];
+
+            if (
+                !is_array($body)
+                ||array_diff(array_keys($body),$fields)
+                ||array_diff($fields,array_keys($body))
+                ||!$validId($body['version_id'])
+                ||(
+                    $body['campaign_id']!==null
+                    &&!$validId($body['campaign_id'])
+                )
+                ||!is_int($body['expected_revision'])
+                ||!is_string($body['campaign_name'])
+                ||!is_array($body['config'])
+            ) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            $item=RewardCampaignDraft::save(
+                $db,
+                $merchant,
+                $actor,
+                $body['version_id'],
+                $body['campaign_id'],
+                $body['expected_revision'],
+                $body['campaign_name'],
+                $body['config']
+            );
+
+            return self::ok([
+                'item'=>$item,
+                'delivery_enabled'=>false,
+                'reward_enabled'=>false,
+                'budget_reserved'=>false
+            ]);
+
+        } catch (\JsonException|\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST',422);
+
+        } catch (\DomainException $e) {
+            $code=$e->getMessage();
+
+            if ($code==='NOT_FOUND') {
+                return self::error('NOT_FOUND',404);
+            }
+
+            if (in_array($code,[
+                'CAMPAIGN_POLICY_REQUIRED',
+                'CAMPAIGN_NOT_AUTHORIZED',
+                'FUNDING_MODE_NOT_AUTHORIZED',
+                'REPEAT_REWARD_NOT_AUTHORIZED'
+            ],true)) {
+                return self::error($code,403);
+            }
+
+            if (in_array($code,[
+                'CAMPAIGN_DRAFT_EXISTS',
+                'CAMPAIGN_NOT_EDITABLE',
+                'CAMPAIGN_REVISION_CONFLICT',
+                'REVISION_EXHAUSTED',
+                'INVALID_VIDEO_PURPOSE',
+                'INVALID_STATE',
+                'REVIEW_REQUIRED',
+                'MEDIA_REQUIRED',
+                'CONTENT_HASH_MISMATCH'
+            ],true)) {
+                return self::error($code,409);
+            }
+
+            if (in_array($code,[
+                'BUDGET_POLICY_EXCEEDED',
+                'REWARD_POLICY_EXCEEDED',
+                'WATCH_POLICY_EXCEEDED',
+                'CLAIM_POLICY_EXCEEDED'
+            ],true)) {
+                return self::error($code,422);
+            }
+
+            return self::error('SERVICE_UNAVAILABLE',503);
+
+        } catch (\Throwable $e) {
+            return self::error('SERVICE_UNAVAILABLE',503);
+        }
+    }
+
+    public static function rewardCampaignReviewAction(
+        Request $request,string $action
+    ):Response {
+        try {
+            $db=self::db();
+            $s=self::session($db,$request);
+
+            if (!$s) {
+                return self::error('UNAUTHENTICATED',401);
+            }
+
+            $actor=(string)$s['user_id'];
+            $merchant=null;
+
+            if ($action==='submit') {
+                if (
+                    $s['portal']!=='merchant'
+                    ||$s['merchant_id']===null
+                ) {
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $merchant=(string)$s['merchant_id'];
+
+                $permissions=self::permissions(
+                    $db,(int)$actor,
+                    'merchant',(int)$merchant
+                );
+
+                foreach ([
+                    'merchant-ad-content',
+                    'merchant-video-versions'
+                ] as $permission) {
+                    if (!in_array(
+                        $permission,$permissions,true
+                    )) {
+                        return self::error('FORBIDDEN',403);
+                    }
+                }
+
+            } elseif (in_array(
+                $action,['list','decide'],true
+            )) {
+                if (
+                    $s['portal']!=='admin'
+                    ||$s['merchant_id']!==null
+                ) {
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $permissions=self::permissions(
+                    $db,(int)$actor,'admin',null
+                );
+
+                if (!in_array(
+                    'admin-ad-placements',
+                    $permissions,true
+                )) {
+                    return self::error('FORBIDDEN',403);
+                }
+
+            } else {
+                return self::error('FORBIDDEN',403);
+            }
+
+            require_once __DIR__.'/RewardCampaignReview.php';
+
+            $validId=static function(mixed $id):bool {
+                return is_string($id)
+                    &&preg_match(
+                        '/\A[1-9][0-9]{0,19}\z/D',$id
+                    )===1
+                    &&(
+                        strlen($id)<20
+                        ||strcmp(
+                            $id,'18446744073709551615'
+                        )<=0
+                    );
+            };
+
+            $query=$request->get();
+
+            if (!is_array($query)) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            if ($action==='list') {
+                $allowed=['page','page_size','state'];
+
+                if (array_diff(
+                    array_keys($query),$allowed
+                )) {
+                    return self::error('INVALID_REQUEST',422);
+                }
+
+                $page=$query['page']??'1';
+                $size=$query['page_size']??'20';
+                $state=$query['state']??'pending_review';
+
+                if (
+                    !is_string($page)
+                    ||!preg_match(
+                        '/\A[1-9][0-9]{0,4}\z/D',$page
+                    )
+                    ||(int)$page>10000
+                    ||!is_string($size)
+                    ||!preg_match(
+                        '/\A[1-9][0-9]{0,2}\z/D',$size
+                    )
+                    ||(int)$size>100
+                    ||!in_array($state,[
+                        'pending_review',
+                        'approved','rejected','all'
+                    ],true)
+                ) {
+                    return self::error('INVALID_REQUEST',422);
+                }
+
+                $page=(int)$page;
+                $size=(int)$size;
+                $offset=($page-1)*$size;
+
+                $where=$state==='all'
+                    ?'1=1':'r.state=?';
+
+                $args=$state==='all'?[]:[$state];
+
+                $count=$db->prepare(
+                    "SELECT COUNT(*)
+                     FROM reward_campaign_reviews r
+                     WHERE $where"
+                );
+
+                $count->execute($args);
+                $total=(string)$count->fetchColumn();
+
+                $sql="
+                    SELECT
+                        CAST(r.id AS CHAR) AS id,
+                        CAST(r.merchant_id AS CHAR)
+                            AS merchant_id,
+                        m.public_id AS merchant_public_id,
+                        CAST(r.campaign_id AS CHAR)
+                            AS campaign_id,
+                        CAST(c.version_id AS CHAR)
+                            AS version_id,
+                        COALESCE(
+                            r.campaign_name_snapshot,
+                            c.campaign_name
+                        ) AS campaign_name,
+                        c.state AS campaign_state,
+                        r.config_revision,
+                        r.state,r.reason,
+                        r.created_at,r.reviewed_at,
+                        v.policy_revision,
+                        v.config_json,v.config_sha256
+                    FROM reward_campaign_reviews r
+                    JOIN reward_campaigns c
+                      ON c.merchant_id=r.merchant_id
+                     AND c.id=r.campaign_id
+                    JOIN merchants m
+                      ON m.id=r.merchant_id
+                    JOIN reward_campaign_config_versions v
+                      ON v.merchant_id=r.merchant_id
+                     AND v.campaign_id=r.campaign_id
+                     AND v.revision=r.config_revision
+                    WHERE $where
+                    ORDER BY r.id DESC
+                    LIMIT $size OFFSET $offset
+                ";
+
+                $st=$db->prepare($sql);
+                $st->execute($args);
+
+                $items=$st->fetchAll(PDO::FETCH_ASSOC);
+
+                foreach ($items as &$item) {
+                    $config=json_decode(
+                        $item['config_json'],
+                        true,32,JSON_THROW_ON_ERROR
+                    );
+
+                    $snapshot=RewardCampaignConfig::snapshot(
+                        $config
+                    );
+
+                    if (!hash_equals(
+                        $item['config_sha256'],
+                        $snapshot['config_sha256']
+                    )) {
+                        throw new \RuntimeException(
+                            'CONFIG_INTEGRITY_FAILED'
+                        );
+                    }
+
+                    $item['config']=$snapshot['config'];
+
+                    $item['config_revision']=
+                        (int)$item['config_revision'];
+
+                    $item['policy_revision']=
+                        (int)$item['policy_revision'];
+
+                    $item['delivery_enabled']=false;
+                    $item['reward_enabled']=false;
+
+                    unset($item['config_json']);
+                }
+
+                unset($item);
+
+                return self::ok([
+                    'items'=>$items,
+                    'total'=>$total,
+                    'page'=>$page,
+                    'page_size'=>$size,
+                    'timezone'=>'Asia/Shanghai',
+                    'delivery_enabled'=>false
+                ]);
+            }
+
+            if ($query!==[]) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            $raw=$request->getContent();
+
+            if (
+                !is_string($raw)
+                ||strlen($raw)>16384
+            ) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            $body=json_decode(
+                $raw,true,32,JSON_THROW_ON_ERROR
+            );
+
+            $fields=$action==='submit'
+                ?['campaign_id','config_revision']
+                :[
+                    'merchant_id','campaign_id',
+                    'config_revision','decision','reason'
+                ];
+
+            if (
+                !is_array($body)
+                ||array_diff(array_keys($body),$fields)
+                ||array_diff($fields,array_keys($body))
+                ||!$validId($body['campaign_id'])
+                ||!is_int($body['config_revision'])
+                ||$body['config_revision']<1
+                ||$body['config_revision']>4294967295
+            ) {
+                return self::error('INVALID_REQUEST',422);
+            }
+
+            if ($action==='submit') {
+                $item=RewardCampaignReview::submit(
+                    $db,$merchant,$body['campaign_id'],
+                    $actor,$body['config_revision']
+                );
+
+            } else {
+                if (
+                    !$validId($body['merchant_id'])
+                    ||!is_string($body['decision'])
+                    ||!is_string($body['reason'])
+                ) {
+                    return self::error('INVALID_REQUEST',422);
+                }
+
+                $item=RewardCampaignReview::decide(
+                    $db,
+                    $body['merchant_id'],
+                    $body['campaign_id'],
+                    $actor,
+                    $body['config_revision'],
+                    $body['decision'],
+                    $body['reason']
+                );
+            }
+
+            return self::ok([
+                'item'=>$item,
+                'delivery_enabled'=>false,
+                'reward_enabled'=>false,
+                'budget_reserved'=>false
+            ]);
+
+        } catch (\JsonException|\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST',422);
+
+        } catch (\DomainException $e) {
+            $code=$e->getMessage();
+
+            if ($code==='NOT_FOUND') {
+                return self::error($code,404);
+            }
+
+            if (in_array($code,[
+                'CAMPAIGN_POLICY_REQUIRED',
+                'CAMPAIGN_NOT_AUTHORIZED',
+                'FUNDING_MODE_NOT_AUTHORIZED',
+                'REPEAT_REWARD_NOT_AUTHORIZED'
+            ],true)) {
+                return self::error($code,403);
+            }
+
+            if (in_array($code,[
+                'CAMPAIGN_REVISION_CONFLICT',
+                'CAMPAIGN_POLICY_CHANGED',
+                'CAMPAIGN_NOT_EDITABLE',
+                'CAMPAIGN_SCHEDULE_EXPIRED',
+                'NEW_CONFIG_REVISION_REQUIRED',
+                'REVIEW_ALREADY_DECIDED',
+                'REVIEW_REQUIRED',
+                'INVALID_CAMPAIGN_STATE',
+                'INVALID_VIDEO_PURPOSE',
+                'INVALID_STATE',
+                'MEDIA_REQUIRED',
+                'CONTENT_HASH_MISMATCH'
+            ],true)) {
+                return self::error($code,409);
+            }
+
+            if (in_array($code,[
+                'BUDGET_POLICY_EXCEEDED',
+                'REWARD_POLICY_EXCEEDED',
+                'WATCH_POLICY_EXCEEDED',
+                'CLAIM_POLICY_EXCEEDED'
+            ],true)) {
+                return self::error($code,422);
+            }
+
+            return self::error('SERVICE_UNAVAILABLE',503);
+
+        } catch (\Throwable $e) {
             return self::error('SERVICE_UNAVAILABLE',503);
         }
     }
@@ -1470,6 +2159,13 @@ final class AuthApi
                            c.content_key,
                            v.version_key,
                            v.title,
+                           v.video_purpose,
+                           CAST(v.category_id AS CHAR) AS category_id,
+                           (SELECT vc.name
+                            FROM video_categories vc
+                            WHERE vc.id=v.category_id) AS category_name,
+                           c.is_recommended,
+                           c.recommend_sort,
                            v.state AS version_state,
                            c.state AS content_state,
                            CAST(r.id AS CHAR) AS review_id,
@@ -1567,11 +2263,83 @@ final class AuthApi
                 $args
             )->fetchAll();
             $db->commit();
+
+            // VE_MERCHANT_REWARD_DELIVERY_STATUS
+            require_once __DIR__.'/MerchantRewardMedia.php';
+
+            foreach ($rows as &$rewardRow) {
+                $rewardRow=array_merge(
+                    $rewardRow,
+                    \app\MerchantRewardMedia::deliveryStatus(
+                        $rewardRow
+                    )
+                );
+            }
+
+            unset($rewardRow);
+
             if ($versionId !== null) {
                 if ($rows === []) {
                     return self::error('NOT_FOUND', 404);
                 }
                 $item = $rows[0];
+
+                // VE_MERCHANT_REWARD_MEDIA_DETAIL
+                if (($item['video_purpose']??null)==='reward') {
+                    $item['reward_media']=[
+                        'media_verified'=>false,
+                        'inspection_state'=>'not_ready'
+                    ];
+
+                    if (
+                        $item['delivery_state']
+                        ==='awaiting_configuration'
+                    ) {
+                        try {
+                            // The selected version has already
+                            // passed the portal and tenant scope.
+                            $merchantId=self::query(
+                                $db,
+                                'SELECT CAST(merchant_id AS CHAR)
+                                 FROM video_versions WHERE id=?',
+                                [$item['id']]
+                            )->fetchColumn();
+
+                            if (!is_string($merchantId)) {
+                                throw new \DomainException('NOT_FOUND');
+                            }
+
+                            if (
+                                $portal==='merchant'
+                                && $merchantId!==(string)$merchant
+                            ) {
+                                throw new \DomainException('NOT_FOUND');
+                            }
+
+                            $checked=\app\MerchantRewardMedia::inspect(
+                                $db,
+                                $merchantId,
+                                (string)$item['id']
+                            );
+
+                            // Expose only display metadata.
+                            $item['reward_media']=[
+                                'media_verified'=>true,
+                                'inspection_state'=>'verified',
+                                'duration_ms'=>$checked['duration_ms'],
+                                'mime_type'=>$checked['mime_type']
+                            ];
+
+                        } catch (\Throwable $e) {
+                            $item['reward_media']=[
+                                'media_verified'=>false,
+                                'inspection_state'=>'unavailable'
+                            ];
+                        }
+                    }
+                }
+
+
 
                 $metadata=self::query(
                     $db,
@@ -1827,8 +2595,20 @@ final class AuthApi
 
 return self::ok(['item' => $item]);
             }
+            
+            // VE_MERCHANT_REWARD_STATISTICS
+            $rewardStatistics=null;
+
+            if ($portal==='merchant') {
+                $rewardStatistics=
+                    \app\MerchantRewardMedia::statistics(
+                        $db,(string)$merchant
+                    );
+            }
+
             return self::ok([
                 'items' => $rows,
+                'reward_statistics'=>$rewardStatistics,
                 'limit' => $size,
                 'page' => $page,
                 'page_size' => $size,
@@ -2441,7 +3221,43 @@ return self::ok(['item' => $item]);
                 return self::error('INVALID_REQUEST',422);
             }
 
-            $keys=array_keys($_POST);
+            // VE_VIDEO_DRAFT_CATEGORY
+            
+            // VE_VIDEO_PURPOSE_METADATA
+            $videoPurpose=null;
+
+            if (array_key_exists('video_purpose',$_POST)) {
+                $videoPurpose=$_POST['video_purpose'];
+
+                if (!is_string($videoPurpose)
+                    || !in_array(
+                        $videoPurpose,
+                        ['ordinary','reward'],
+                        true
+                    )) {
+                    return self::error(
+                        'INVALID_REQUEST',422
+                    );
+                }
+            }
+
+            $categoryId=null;
+
+            if (array_key_exists('category_id',$_POST)) {
+                $categoryId=$_POST['category_id'];
+
+
+                if (!is_string($categoryId)
+                    || !preg_match('/\A[1-9][0-9]{0,19}\z/D',$categoryId)
+                    || (strlen($categoryId)===20
+                        && strcmp($categoryId,'18446744073709551615')>0)) {
+                    return self::error('INVALID_REQUEST',422);
+                }
+            }
+
+            $keys=array_values(array_diff(
+                array_keys($_POST),['category_id','video_purpose']
+            ));
             sort($keys);
 
             if ($keys !== ['description','version_id']
@@ -2582,7 +3398,7 @@ return self::ok(['item' => $item]);
 
             $row=self::query(
                 $db,
-                "SELECT v.id,v.cover_key,v.title
+                "SELECT v.id,v.cover_key,v.title,v.category_id
                  FROM video_versions v
                  JOIN video_content c
                    ON c.merchant_id=v.merchant_id
@@ -2637,6 +3453,30 @@ return self::ok(['item' => $item]);
                         );
                     }
                 }
+            }
+
+            if ($categoryId!==null) {
+                $category=self::query(
+                    $db,
+                    'SELECT id FROM video_categories
+                     WHERE id=? AND enabled=1 FOR UPDATE',
+                    [$categoryId]
+                )->fetchColumn();
+
+                if ($category===false) {
+                    $db->rollBack();
+                    return self::error(
+                        'CATEGORY_UNAVAILABLE',409
+                    );
+                }
+
+                self::query(
+                    $db,
+                    'UPDATE video_versions
+                     SET category_id=?
+                     WHERE merchant_id=? AND id=?',
+                    [$categoryId,$merchant,$version]
+                );
             }
 
             $coverKey=$row['cover_key'];
@@ -2767,15 +3607,49 @@ return self::ok(['item' => $item]);
                 }
             }
 
+            
+            if ($videoPurpose!==null) {
+                self::query(
+                    $db,
+                    'UPDATE video_versions
+                     SET video_purpose=?
+                     WHERE merchant_id=? AND id=?',
+                    [$videoPurpose,$merchant,$version]
+                );
+            }
+
+            $savedPurpose=self::query(
+                $db,
+                'SELECT video_purpose
+                 FROM video_versions
+                 WHERE merchant_id=? AND id=?',
+                [$merchant,$version]
+            )->fetchColumn();
+
+            if (!in_array(
+                $savedPurpose,
+                ['ordinary','reward'],
+                true
+            )) {
+                throw new \RuntimeException(
+                    'INVALID_VIDEO_PURPOSE'
+                );
+            }
+
             $db->commit();
 
             $committed=true;
 
             return self::ok([
                 'id'=>$version,
+                'video_purpose'=>$savedPurpose,
                 'description'=>trim($description),
                 'title'=>$title??$row['title'],
                 'cover_saved'=>$coverKey!==null,
+                'category_id'=>$categoryId??(
+                    $row['category_id']===null
+                    ?null:(string)$row['category_id']
+                ),
                 'product_ids'=>$productIds
             ]);
 
@@ -3383,6 +4257,178 @@ return self::ok(['item' => $item]);
     }
 
     // Platform admin maintains categories. Merchants only select existing options.
+
+    // VE_VIDEO_CATEGORY_MANAGEMENT
+    public static function videoCategoryManagement(
+        Request $request,string $action
+    ): Response {
+        try {
+            $db=self::db();
+            $db->beginTransaction();
+
+            $session=self::session($db,$request);
+
+            if (!$session) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED',401);
+            }
+
+            $merchant=$action==='merchant-list';
+
+            if ($merchant) {
+                if ($session['portal']!=='merchant'
+                    || $session['merchant_id']===null) {
+                    $db->rollBack();
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $permissions=self::permissions(
+                    $db,(int)$session['user_id'],
+                    'merchant',(int)$session['merchant_id']
+                );
+
+                if (!in_array(
+                    'merchant-video-versions',$permissions,true
+                )) {
+                    $db->rollBack();
+                    return self::error('FORBIDDEN',403);
+                }
+            } else {
+                if ($session['portal']!=='admin'
+                    || $session['merchant_id']!==null) {
+                    $db->rollBack();
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $permissions=self::permissions(
+                    $db,(int)$session['user_id'],'admin',null
+                );
+
+                if (!in_array(
+                    'admin-video-content',$permissions,true
+                )) {
+                    $db->rollBack();
+                    return self::error('FORBIDDEN',403);
+                }
+            }
+
+            $write=in_array(
+                $action,['save','delete','recommend'],true
+            );
+
+            if ($action!=='recommendation-list'
+                && $request->get()!==[]) {
+                throw new \InvalidArgumentException('INVALID_REQUEST');
+            }
+
+            if ($write) {
+                // 暂时沿用现有视频审核发布的管理员写入门禁。
+                $actor=self::query(
+                    $db,
+                    "SELECT CAST(u.id AS CHAR)
+                     FROM auth_sessions s
+                     JOIN users u ON u.id=s.user_id
+                     JOIN user_roles ur ON ur.user_id=u.id
+                     JOIN roles r ON r.id=ur.role_id
+                     WHERE s.token_hash=?
+                       AND s.portal='admin'
+                       AND s.merchant_id IS NULL
+                       AND s.revoked_at IS NULL
+                       AND s.expires_at>UTC_TIMESTAMP()
+                       AND u.status=1
+                       AND r.scope='platform'
+                       AND r.code='platform-admin'
+                     FOR UPDATE",
+                    [$session['token_hash']]
+                )->fetchColumn();
+
+                if ($actor===false
+                    || (string)$actor!==(string)$session['user_id']) {
+                    $db->rollBack();
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $type=$request->header('content-type','');
+
+                if (!is_string($type)
+                    || !preg_match(
+                        '~\Aapplication/json(?:\s*;.*)?\z~iD',
+                        $type
+                    )) {
+                    throw new \InvalidArgumentException('INVALID_REQUEST');
+                }
+            }
+
+            require_once __DIR__.'/VideoCategoryOps.php';
+
+            $result=match($action) {
+                'admin-list'=>VideoCategoryOps::listing($db),
+                'recommendation-list'=>
+                    VideoCategoryOps::recommendationList(
+                        $db,$request->get()
+                    ),
+                'merchant-list'=>VideoCategoryOps::listing($db,true),
+                'save'=>VideoCategoryOps::save(
+                    $db,$request->getContent()
+                ),
+                'delete'=>VideoCategoryOps::remove(
+                    $db,$request->getContent()
+                ),
+                'recommend'=>VideoCategoryOps::recommend(
+                    $db,(string)$session['user_id'],
+                    $request->getContent()
+                ),
+                default=>throw new \InvalidArgumentException(
+                    'INVALID_REQUEST'
+                )
+            };
+
+            $db->commit();
+            return self::ok($result);
+
+        } catch (\InvalidArgumentException $e) {
+            if (isset($db)&&$db->inTransaction()) $db->rollBack();
+            return self::error('INVALID_REQUEST',422);
+
+        } catch (\DomainException $e) {
+            if (isset($db)&&$db->inTransaction()) $db->rollBack();
+
+            $code=$e->getMessage();
+
+            $status=match($code) {
+                'NOT_FOUND'=>404,
+                'CATEGORY_IN_USE',
+                'CATEGORY_NAME_CONFLICT',
+                'VIDEO_NOT_PUBLISHED'=>409,
+                default=>503
+            };
+
+            return self::error(
+                $status===503?'SERVICE_UNAVAILABLE':$code,
+                $status
+            );
+
+        } catch (\PDOException $e) {
+            if (isset($db)&&$db->inTransaction()) $db->rollBack();
+
+            $driverCode=(int)($e->errorInfo[1]??0);
+
+            if ($driverCode===1062) {
+                return self::error('CATEGORY_NAME_CONFLICT',409);
+            }
+
+            if ($driverCode===1451) {
+                return self::error('CATEGORY_IN_USE',409);
+            }
+
+            return self::error('SERVICE_UNAVAILABLE',503);
+
+        } catch (\Throwable $e) {
+            if (isset($db)&&$db->inTransaction()) $db->rollBack();
+            return self::error('SERVICE_UNAVAILABLE',503);
+        }
+    }
+
     public static function adminCatalogCategory(Request $request,string $action): Response
     {
         try {
@@ -4078,6 +5124,302 @@ return self::ok(['item' => $item]);
     }
 
     /** Read saved concession / task / reward-video parameters. Never credits accounts. */
+
+    // VE_ADMIN_DAILY_SIGNIN
+    public static function dailySigninAdmin(
+        Request $request,string $action
+    ): Response {
+        try {
+            $db=self::db();
+            $db->beginTransaction();
+
+            $session=self::session($db,$request);
+
+            if (!$session) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED',401);
+            }
+
+            if ($session['portal']!=='admin'
+                || $session['merchant_id']!==null) {
+                $db->rollBack();
+                return self::error('FORBIDDEN',403);
+            }
+
+            $actor=(int)$session['user_id'];
+
+            $permissions=self::permissions(
+                $db,$actor,'admin',null
+            );
+
+            if (!in_array(
+                'admin-tasks',$permissions,true
+            )) {
+                $db->rollBack();
+                return self::error('FORBIDDEN',403);
+            }
+
+            require_once __DIR__.'/AdminSigninOps.php';
+
+            $query=$request->get(false);
+            $raw=(string)$request->getContent();
+
+            if (!is_array($query)) {
+                throw new \InvalidArgumentException();
+            }
+
+            if ($action==='save') {
+                $type=strtolower(trim(explode(
+                    ';',
+                    (string)$request->header(
+                        'content-type',''
+                    )
+                )[0]));
+
+                if ($query!==[]
+                    || $type!=='application/json') {
+                    throw new \InvalidArgumentException();
+                }
+
+                $active=self::query(
+                    $db,
+                    "SELECT u.id
+                     FROM auth_sessions s
+                     JOIN users u ON u.id=s.user_id
+                     JOIN user_roles ur ON ur.user_id=u.id
+                     JOIN roles r ON r.id=ur.role_id
+                     WHERE s.token_hash=?
+                       AND s.portal='admin'
+                       AND s.merchant_id IS NULL
+                       AND s.revoked_at IS NULL
+                       AND s.expires_at>UTC_TIMESTAMP()
+                       AND u.status=1
+                       AND r.scope='platform'
+                       AND r.code='platform-admin'
+                     FOR UPDATE",
+                    [$session['token_hash']]
+                )->fetchColumn();
+
+                if ((string)$active!==(string)$actor) {
+                    $db->rollBack();
+                    return self::error('FORBIDDEN',403);
+                }
+
+                $result=AdminSigninOps::save(
+                    $db,$actor,$raw
+                );
+
+            } elseif ($action==='config') {
+                if ($query!==[] || trim($raw)!=='') {
+                    throw new \InvalidArgumentException();
+                }
+
+                $result=AdminSigninOps::config($db);
+
+            } elseif ($action==='records') {
+                if (trim($raw)!=='') {
+                    throw new \InvalidArgumentException();
+                }
+
+                $result=AdminSigninOps::records(
+                    $db,$query
+                );
+
+            } else {
+                throw new \InvalidArgumentException();
+            }
+
+            $db->commit();
+
+            return self::ok($result);
+
+        } catch (\InvalidArgumentException|\JsonException) {
+            if (isset($db)&&$db->inTransaction()) {
+                $db->rollBack();
+            }
+            return self::error('INVALID_REQUEST',422);
+
+        } catch (\DomainException $e) {
+            if (isset($db)&&$db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            return $e->getMessage()==='NOT_FOUND'
+                ?self::error('NOT_FOUND',404)
+                :self::error('SERVICE_UNAVAILABLE',503);
+
+        } catch (\Throwable) {
+            if (isset($db)&&$db->inTransaction()) {
+                $db->rollBack();
+            }
+            return self::error('SERVICE_UNAVAILABLE',503);
+        }
+    }
+
+    public static function rewardCampaignPolicyAction(
+        Request $request,string $action
+    ):Response {
+        try {
+            $db=self::db();
+            $s=self::session($db,$request);
+
+            if (!$s) {
+                return self::error(
+                    'UNAUTHENTICATED',401
+                );
+            }
+
+            if (
+                $s['portal']!=='admin'
+                ||$s['merchant_id']!==null
+            ) {
+                return self::error('FORBIDDEN',403);
+            }
+
+            $permissions=self::permissions(
+                $db,(int)$s['user_id'],'admin',null
+            );
+
+            if (!in_array(
+                'admin-ad-placements',
+                $permissions,true
+            )) {
+                return self::error('FORBIDDEN',403);
+            }
+
+            require_once __DIR__.'/EngagementConfig.php';
+            require_once __DIR__.'/RewardCampaignPolicy.php';
+
+            if ($action==='read') {
+                $query=$request->get();
+
+                if (
+                    !is_array($query)
+                    ||array_keys($query)!==[
+                        'merchant_public_id'
+                    ]
+                    ||!is_string(
+                        $query['merchant_public_id']
+                    )
+                ) {
+                    return self::error(
+                        'INVALID_REQUEST',422
+                    );
+                }
+
+                $public=$query['merchant_public_id'];
+
+                $id=EngagementConfig::merchantIdByPublicId(
+                    $db,$public
+                );
+
+                $policy=RewardCampaignPolicy::latest(
+                    $db,(string)$id
+                );
+
+                return self::ok([
+                    'merchant_public_id'=>$public,
+                    'configured'=>$policy!==null,
+                    'current'=>$policy,
+                    'delivery_enabled'=>false
+                ]);
+            }
+
+            if ($action!=='save') {
+                return self::error('FORBIDDEN',403);
+            }
+
+            if ($request->get()!==[]) {
+                return self::error(
+                    'INVALID_REQUEST',422
+                );
+            }
+
+            $raw=$request->getContent();
+
+            if (
+                !is_string($raw)
+                ||strlen($raw)>16384
+            ) {
+                return self::error(
+                    'INVALID_REQUEST',422
+                );
+            }
+
+            $body=json_decode(
+                $raw,true,32,JSON_THROW_ON_ERROR
+            );
+
+            $fields=[
+                'merchant_public_id',
+                'expected_revision',
+                'policy'
+            ];
+
+            if (
+                !is_array($body)
+                ||array_diff(array_keys($body),$fields)
+                ||array_diff($fields,array_keys($body))
+                ||!is_string($body['merchant_public_id'])
+                ||!is_int($body['expected_revision'])
+                ||!is_array($body['policy'])
+            ) {
+                return self::error(
+                    'INVALID_REQUEST',422
+                );
+            }
+
+            $public=$body['merchant_public_id'];
+
+            $id=EngagementConfig::merchantIdByPublicId(
+                $db,$public
+            );
+
+            $saved=RewardCampaignPolicy::save(
+                $db,
+                (string)$id,
+                (string)$s['user_id'],
+                $body['expected_revision'],
+                $body['policy']
+            );
+
+            return self::ok([
+                'merchant_public_id'=>$public,
+                'configured'=>true,
+                'current'=>$saved,
+                'delivery_enabled'=>false
+            ]);
+
+        } catch (\JsonException|\InvalidArgumentException $e) {
+            return self::error(
+                'INVALID_REQUEST',422
+            );
+        } catch (\DomainException $e) {
+            return match($e->getMessage()) {
+                'NOT_FOUND'=>
+                    self::error('NOT_FOUND',404),
+                'POLICY_REVISION_CONFLICT'=>
+                    self::error(
+                        'POLICY_REVISION_CONFLICT',409
+                    ),
+                default=>
+                    self::error(
+                        'SERVICE_UNAVAILABLE',503
+                    )
+            };
+        } catch (\RuntimeException $e) {
+            return $e->getMessage()==='NOT_FOUND'
+                ?self::error('NOT_FOUND',404)
+                :self::error(
+                    'SERVICE_UNAVAILABLE',503
+                );
+        } catch (\Throwable $e) {
+            return self::error(
+                'SERVICE_UNAVAILABLE',503
+            );
+        }
+    }
+
     public static function engagementConfigRead(Request $request, string $kind): Response
     {
         try {
@@ -4170,7 +5512,17 @@ return self::ok(['item' => $item]);
                 $taskId=$body['task_id']??null;
                 if (!is_string($taskId)&&!is_int($taskId)) return self::error('INVALID_REQUEST',422);
                 if (!array_key_exists('reward_units',$body)) return self::error('INVALID_REQUEST',422);
-                return self::ok(EngagementConfig::saveTask($db,$actor,(string)$taskId,EngagementConfig::parseUnits($body['reward_units'])));
+                $allowed=['task_id','reward_units','target_count','specified_video_id','state'];
+                if (array_diff(array_keys($body),$allowed)!==[]) return self::error('INVALID_REQUEST',422);
+                require_once __DIR__.'/DailyTaskCompletion.php';
+                $target=array_key_exists('target_count',$body)?DailyTaskCompletion::parseTarget($body['target_count']):null;
+                $updateVideo=array_key_exists('specified_video_id',$body);
+                $video=$updateVideo?DailyTaskCompletion::parseVideoId($body['specified_video_id']):null;
+                $state=array_key_exists('state',$body)?DailyTaskCompletion::parseState($body['state']):null;
+                return self::ok(EngagementConfig::saveTask(
+                    $db,$actor,(string)$taskId,EngagementConfig::parseUnits($body['reward_units']),
+                    $target,$video,$updateVideo,$state
+                ));
             }
             if ($kind==='admin-reward-video') {
                 if ($s['portal']!=='admin'||$merchant!==null||!in_array('admin-ad-placements',$permissions,true)) return self::error('FORBIDDEN',403);
@@ -4186,26 +5538,34 @@ return self::ok(['item' => $item]);
                 if ($s['portal']!=='admin'||$merchant!==null||!in_array('admin-tasks',$permissions,true)) return self::error('FORBIDDEN',403);
                 $giftId=$body['gift_id']??null;
                 if ($giftId!==null && !is_string($giftId) && !is_int($giftId)) return self::error('INVALID_REQUEST',422);
-                if (!array_key_exists('gift_key',$body)||!array_key_exists('title',$body)
+                if (!array_key_exists('title',$body)
                     ||!array_key_exists('reward_kind',$body)||!array_key_exists('reward_units',$body)
                     ||!array_key_exists('state',$body)) {
                     return self::error('INVALID_REQUEST',422);
                 }
+                $creating=$giftId===null||$giftId==='';
+                $giftKeyRaw=$body['gift_key']??null;
+                if ($creating && ($giftKeyRaw===null || $giftKeyRaw==='')) {
+                    $giftKey=EngagementConfig::newGiftKey();
+                } else {
+                    $giftKey=EngagementConfig::parseGiftKey($giftKeyRaw);
+                }
                 return self::ok(EngagementConfig::saveGift(
                     $db,
                     $actor,
-                    $giftId===null?null:(string)$giftId,
-                    EngagementConfig::parseGiftKey($body['gift_key']),
+                    $creating?null:(string)$giftId,
+                    $giftKey,
                     EngagementConfig::parseGiftTitle($body['title']),
                     EngagementConfig::parseGiftDescription($body['description']??null),
                     EngagementConfig::parseGiftRewardKind($body['reward_kind']),
                     EngagementConfig::parseUnits($body['reward_units']),
-                    EngagementConfig::parseGiftState($body['state'])
+                    EngagementConfig::parseGiftState($body['state']),
+                    EngagementConfig::parseGiftCover($body['cover_object_key']??null)
                 ));
             }
             return self::error('FORBIDDEN',403);
         } catch (\InvalidArgumentException $e) {
-            return self::error('INVALID_REQUEST',422);
+            return $e->getMessage()==='GIFT_PUBLISH_BLOCKED'?self::error('GIFT_PUBLISH_BLOCKED',422):self::error('INVALID_REQUEST',422);
         } catch (\RuntimeException $e) {
             return $e->getMessage()==='NOT_FOUND'?self::error('NOT_FOUND',404):self::error('SERVICE_UNAVAILABLE',503);
         } catch (PDOException $e) {
@@ -4527,6 +5887,63 @@ return self::ok(['item' => $item]);
         return ['db' => $db, 'session' => $s];
     }
 
+
+    public static function foodIntentList(
+        Request $request
+    ): Response {
+        try {
+            $ctx = self::foodAdminGuard($request);
+
+            if ($ctx instanceof Response) {
+                return $ctx;
+            }
+
+            $permissions = self::permissions(
+                $ctx['db'],
+                (int)$ctx['session']['user_id'],
+                'admin',
+                null
+            );
+
+            if (!in_array('admin-orders', $permissions, true)) {
+                return self::error('FORBIDDEN', 403);
+            }
+
+            $query = $request->get(false);
+
+            if (!is_array($query)
+                || array_diff(
+                    array_keys($query),
+                    ['page','page_size']
+                ) !== []
+                || trim((string)$request->getContent()) !== '') {
+                return self::error('INVALID_REQUEST', 422);
+            }
+
+            $page = $query['page'] ?? '1';
+            $size = $query['page_size'] ?? '20';
+
+            if ((!is_string($page) && !is_int($page))
+                || (!is_string($size) && !is_int($size))
+                || !preg_match('/^[1-9][0-9]{0,4}$/D', (string)$page)
+                || !preg_match('/^[1-9][0-9]{0,2}$/D', (string)$size)
+                || (int)$page > 10000
+                || (int)$size > 100) {
+                return self::error('INVALID_REQUEST', 422);
+            }
+
+            return self::ok(
+                FoodBrandOps::listAdminIntents(
+                    $ctx['db'], (int)$page, (int)$size
+                )
+            );
+        } catch (\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (PDOException|\RuntimeException $e) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
     public static function foodConfigRead(Request $request): Response
     {
         try {
@@ -4709,6 +6126,63 @@ return self::ok(['item' => $item]);
         return ['db' => $db, 'session' => $s];
     }
 
+
+    public static function localLifeIntentList(
+        Request $request
+    ): Response {
+        try {
+            $ctx = self::localLifeAdminGuard($request);
+
+            if ($ctx instanceof Response) {
+                return $ctx;
+            }
+
+            $permissions = self::permissions(
+                $ctx['db'],
+                (int)$ctx['session']['user_id'],
+                'admin',
+                null
+            );
+
+            if (!in_array('admin-orders', $permissions, true)) {
+                return self::error('FORBIDDEN', 403);
+            }
+
+            $query = $request->get(false);
+
+            if (!is_array($query)
+                || array_diff(
+                    array_keys($query),
+                    ['page','page_size']
+                ) !== []
+                || trim((string)$request->getContent()) !== '') {
+                return self::error('INVALID_REQUEST', 422);
+            }
+
+            $page = $query['page'] ?? '1';
+            $size = $query['page_size'] ?? '20';
+
+            if ((!is_string($page) && !is_int($page))
+                || (!is_string($size) && !is_int($size))
+                || !preg_match('/^[1-9][0-9]{0,4}$/D', (string)$page)
+                || !preg_match('/^[1-9][0-9]{0,2}$/D', (string)$size)
+                || (int)$page > 10000
+                || (int)$size > 100) {
+                return self::error('INVALID_REQUEST', 422);
+            }
+
+            return self::ok(
+                LocalLifeOps::listAdminIntents(
+                    $ctx['db'], (int)$page, (int)$size
+                )
+            );
+        } catch (\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (PDOException|\RuntimeException $e) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
     public static function localLifeConfigRead(Request $request): Response
     {
         try {
@@ -4820,7 +6294,26 @@ return self::ok(['item' => $item]);
                 return self::error('FORBIDDEN', 403);
             }
             require_once __DIR__.'/RewardVideoCatalog.php';
-            return self::ok(RewardVideoCatalog::listAll($db));
+            
+        // VE_REWARD_RECORDS_PAGE
+        $recordsQuery=$request->get();
+
+        if ($recordsQuery!==[]) {
+            try {
+                return self::ok([
+                    'records_page'=>
+                        \app\RewardVideoCatalog::recordsPage(
+                            $db,$recordsQuery
+                        )
+                ]);
+            } catch (\InvalidArgumentException $e) {
+                return self::error('INVALID_REQUEST',422);
+            } catch (\Throwable $e) {
+                return self::error('SERVICE_UNAVAILABLE',503);
+            }
+        }
+
+        return self::ok(RewardVideoCatalog::listAll($db));
         } catch (PDOException|\RuntimeException $e) {
             return self::error('SERVICE_UNAVAILABLE', 503);
         }

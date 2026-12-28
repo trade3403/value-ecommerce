@@ -97,7 +97,7 @@
               <text class="asp-line-name">{{ item.sku_name_snapshot || '—' }}</text>
               <text class="asp-line-meta">申请数量 {{ item.requested_quantity || '—' }}</text>
               <text class="asp-line-meta">申请金额 {{ item.requested_amount || '—' }}</text>
-              <text class="asp-line-meta">明细 {{ item.order_item_id || '—' }} · {{ item.created_at || '' }}</text>
+              <text class="asp-line-meta">明细 {{ item.order_item_id || '—' }} · {{ formatDisplayTime(item.created_at, '') }}</text>
             </view>
           </view>
           <AppPagination

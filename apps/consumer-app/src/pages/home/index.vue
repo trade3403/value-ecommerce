@@ -106,7 +106,7 @@
             :key="item.label"
             class="local-card"
             :aria-label="item.label"
-            @click="activateFeature({ label: '本地生活' })"
+            @click="openLocalLifeCard(item)"
           >
             <!-- full crop already contains white pill labels -->
             <image class="local-art" :src="assetUrl(item.art)" mode="aspectFill" aria-hidden="true" />
@@ -126,6 +126,16 @@
       <HomeButton class="gift-banner" aria-label="大礼包专区" @click="activateFeature({ label: '礼包专区' })">
         <image class="gift-art" :src="assetUrl('static/home/gift.webp')" mode="aspectFill" aria-hidden="true" />
       </HomeButton>
+
+      <view class="daily-task">
+        <view class="daily-task-copy">
+          <text class="daily-task-title">每日任务</text>
+          <text class="daily-task-sub">完成任务获得消费值</text>
+        </view>
+        <HomeButton class="daily-task-go" aria-label="去完成每日任务" @click="openTabPage('/pages/tasks/index')">
+          去完成
+        </HomeButton>
+      </view>
 
       <view class="recommendations">
         <view class="categories" role="tablist" aria-label="商品分类">
@@ -212,6 +222,7 @@ import { PRODUCT_UI_FIXTURES } from '../../api/product-fixtures.js'
 import { assetUrl, catalogMediaUrl } from '../../utils/assets.js'
 import { catalogDisplayPrice } from '../../utils/cart-snapshot-map.js'
 import { hasRealConsumerApi } from '../../utils/consumer-api-mode.js'
+import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../../utils/consumer-login.js'
 import { openTabPage } from '../../utils/tab.js'
 import { runCatalogAddToCart } from '../../utils/add-to-cart.js'
 
@@ -446,15 +457,60 @@ onShow(async () => {
   await loadProducts()
 })
 
+async function openCheckin() {
+  if (hasRealConsumerApi() && needsConsumerLogin()) {
+    goConsumerLogin()
+    return
+  }
+  if (hasRealConsumerApi()) {
+    try {
+      const data = await consumerApi.tasks.list({ page: 1, page_size: 50 })
+      const items = Array.isArray(data?.items) ? data.items : []
+      const checkin = items.find((row) => String(row?.kind || '') === 'checkin' && row?.id != null)
+      if (checkin) {
+        uni.navigateTo({
+          url: '/pages/task-detail/index?id=' + encodeURIComponent(String(checkin.id)),
+          fail: () => showConsumerToast({ title: '暂时无法打开页面', icon: 'none' }),
+        })
+        return
+      }
+    } catch (err) {
+      if (isConsumerUnauthenticated(err)) {
+        goConsumerLogin()
+        return
+      }
+    }
+  }
+  openTabPage('/pages/tasks/index')
+}
+
+function openLocalLifeCard(item) {
+  const categoryByLabel = {
+    附近美食: 'food',
+    休闲娱乐: 'entertainment',
+  }
+  const category = categoryByLabel[item?.label]
+  const url = category
+    ? `/pages/local-life/index?category=${encodeURIComponent(category)}`
+    : '/pages/local-life/index'
+  uni.navigateTo({
+    url,
+    fail: () => showConsumerToast({ title: '暂时无法打开页面', icon: 'none' }),
+  })
+}
+
 function activateFeature(feature) {
   const tabRoutes = {
     商品商城: '/pages/mall/index',
     短视频: '/pages/video/index',
     任务中心: '/pages/tasks/index',
-    签到: '/pages/tasks/index',
   }
   if (tabRoutes[feature.label]) {
     openTabPage(tabRoutes[feature.label])
+    return
+  }
+  if (feature.label === '签到') {
+    void openCheckin()
     return
   }
   const routes = {

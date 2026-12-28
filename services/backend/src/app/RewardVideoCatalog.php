@@ -7,6 +7,8 @@ use DomainException;
 use InvalidArgumentException;
 use PDO;
 
+require_once __DIR__.'/BeijingTime.php';
+
 /** Platform reward clips: admin upload + consumer play. Not a third-party ad SDK. */
 final class RewardVideoCatalog
 {
@@ -78,6 +80,321 @@ final class RewardVideoCatalog
         ];
     }
 
+    public static function statistics(PDO $db): array
+    {
+        $sessions=self::q(
+            $db,
+            "SELECT
+                COUNT(*) AS sessions,
+                COUNT(DISTINCT CASE
+                    WHEN media_accessed_at IS NOT NULL
+                    THEN user_id END) AS viewers,
+                COALESCE(SUM(CASE
+                    WHEN valid_watch_ms>=min_watch_seconds*1000
+                    THEN 1 ELSE 0 END),0) AS qualified_sessions,
+                COALESCE(SUM(valid_watch_ms),0) AS valid_watch_ms,
+                COALESCE(SUM(CASE
+                    WHEN state='cancelled'
+                    THEN 1 ELSE 0 END),0) AS cancelled_sessions
+             FROM reward_video_watch_sessions"
+        )->fetch(PDO::FETCH_ASSOC);
+
+        $claims=self::q(
+            $db,
+            "SELECT COUNT(*) AS claims,
+                    COUNT(DISTINCT user_id) AS rewarded_users,
+                    COALESCE(SUM(reward_units),0) AS reward_units
+             FROM reward_video_claims"
+        )->fetch(PDO::FETCH_ASSOC);
+
+        $verified=self::q(
+            $db,
+            "SELECT COUNT(*) AS claims,
+                    COALESCE(SUM(c.reward_units),0) AS reward_units
+             FROM reward_video_watch_sessions w
+             JOIN reward_video_claims c
+               ON c.id=w.claim_id
+              AND c.user_id=w.user_id
+             JOIN contribution_entries e
+               ON e.id=w.contribution_entry_id
+              AND e.delta_units=c.reward_units
+             JOIN contribution_accounts a
+               ON a.id=e.account_id
+              AND a.user_id=w.user_id
+             WHERE w.state='claimed'"
+        )->fetch(PDO::FETCH_ASSOC);
+
+        $today=self::q(
+            $db,
+            "SELECT COUNT(*) AS claims,
+                    COUNT(DISTINCT user_id) AS rewarded_users,
+                    COALESCE(SUM(reward_units),0) AS reward_units
+             FROM reward_video_claims
+             WHERE claim_day=?",
+            [BeijingTime::today()]
+        )->fetch(PDO::FETCH_ASSOC);
+
+        $records=self::q(
+            $db,
+            "SELECT CAST(c.id AS CHAR) AS id,
+                    CAST(c.user_id AS CHAR) AS user_id,
+                    c.video_key,
+                    c.watch_seconds,
+                    CAST(c.reward_units AS CHAR) AS reward_units,
+                    c.created_at,
+                    CASE
+                      WHEN w.id IS NULL THEN 'legacy'
+                      WHEN e.id IS NOT NULL THEN 'verified'
+                      ELSE 'unverified'
+                    END AS verification,
+                    CAST(e.id AS CHAR) AS contribution_entry_id
+             FROM reward_video_claims c
+             LEFT JOIN reward_video_watch_sessions w
+               ON w.claim_id=c.id
+             LEFT JOIN contribution_entries e
+               ON e.id=w.contribution_entry_id
+              AND e.delta_units=c.reward_units
+              AND w.user_id=c.user_id
+              AND w.state='claimed'
+              AND EXISTS (
+                SELECT 1 FROM contribution_accounts a
+                WHERE a.id=e.account_id
+                  AND a.user_id=c.user_id
+              )
+             ORDER BY c.id DESC LIMIT 20"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $clips=self::q(
+            $db,
+            "SELECT c.video_key,c.title,c.state,
+                    CAST(COUNT(w.id) AS CHAR) AS sessions,
+                    CAST(COUNT(DISTINCT CASE
+                      WHEN w.media_accessed_at IS NOT NULL
+                      THEN w.user_id END) AS CHAR) AS viewers,
+                    CAST(COALESCE(SUM(CASE
+                      WHEN w.valid_watch_ms>=w.min_watch_seconds*1000
+                      THEN 1 ELSE 0 END),0) AS CHAR)
+                        AS qualified_sessions,
+                    CAST(COALESCE(SUM(CASE
+                      WHEN e.id IS NOT NULL
+                      THEN r.reward_units ELSE 0 END),0) AS CHAR)
+                        AS verified_reward_units
+             FROM reward_video_clips c
+             LEFT JOIN reward_video_watch_sessions w
+               ON w.clip_id=c.id
+             LEFT JOIN reward_video_claims r
+               ON r.id=w.claim_id
+              AND r.user_id=w.user_id
+             LEFT JOIN contribution_entries e
+               ON e.id=w.contribution_entry_id
+              AND e.delta_units=r.reward_units
+              AND w.state='claimed'
+              AND EXISTS (
+                SELECT 1 FROM contribution_accounts a
+                WHERE a.id=e.account_id
+                  AND a.user_id=w.user_id
+              )
+             GROUP BY c.id,c.video_key,c.title,c.state
+             ORDER BY c.id DESC LIMIT 100"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'sessions'=>array_map('strval',$sessions),
+            'claims'=>array_map('strval',$claims),
+            'verified'=>array_map('strval',$verified),
+            'today'=>array_map('strval',$today),
+            'recent_records'=>$records,
+            'clip_statistics'=>$clips,
+            'record_limit'=>20,
+            'timezone'=>'Asia/Shanghai'
+        ];
+    }
+
+    public static function consumerRecordsPage(
+        PDO $db,string $userId,array $query
+    ): array {
+        // Consumer identity must come from the
+        // authenticated session, never request filters.
+        if (array_diff(
+            array_keys($query),['page','page_size']
+        )) {
+            throw new InvalidArgumentException(
+                'INVALID_REQUEST'
+            );
+        }
+
+        if (!preg_match(
+            '/^[1-9][0-9]{0,19}$/D',$userId
+        )) {
+            throw new InvalidArgumentException(
+                'INVALID_REQUEST'
+            );
+        }
+
+        $query['user_id']=$userId;
+
+        // Preserve the old client's default page size.
+        $query['page']=$query['page']??'1';
+        $query['page_size']=$query['page_size']??'100';
+
+        $result=self::recordsPage($db,$query);
+
+        foreach ($result['items'] as &$item) {
+            if ($item['user_id']!==$userId) {
+                throw new \RuntimeException(
+                    'RECORD_SCOPE_MISMATCH'
+                );
+            }
+
+            unset($item['user_id']);
+        }
+
+        unset($item);
+
+        return $result;
+    }
+
+    public static function recordsPage(
+        PDO $db,array $query
+    ): array {
+        $allowed=[
+            'page','page_size','user_id',
+            'video_key','date_from','date_to'
+        ];
+
+        if (array_diff(array_keys($query),$allowed)) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $page=$query['page']??'1';
+        $size=$query['page_size']??'20';
+
+        foreach ([$page,$size] as $value) {
+            if (!is_string($value)
+                || !preg_match('/^[1-9][0-9]{0,4}$/D',$value)) {
+                throw new InvalidArgumentException('INVALID_REQUEST');
+            }
+        }
+
+        $page=(int)$page;
+        $size=(int)$size;
+
+        if ($page>10000 || $size>100) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $where=['1=1'];
+        $args=[];
+
+        if (isset($query['user_id'])) {
+            $uid=$query['user_id'];
+
+            if (!is_string($uid)
+                || !preg_match('/^[1-9][0-9]{0,19}$/D',$uid)
+                || (strlen($uid)===20
+                    && strcmp($uid,'18446744073709551615')>0)) {
+                throw new InvalidArgumentException('INVALID_REQUEST');
+            }
+
+            $where[]='c.user_id=?';
+            $args[]=$uid;
+        }
+
+        if (isset($query['video_key'])) {
+            $key=$query['video_key'];
+
+            if (!is_string($key)
+                || !preg_match('/^[a-z0-9_-]{1,80}$/D',$key)) {
+                throw new InvalidArgumentException('INVALID_REQUEST');
+            }
+
+            $where[]='c.video_key=?';
+            $args[]=$key;
+        }
+
+        foreach (['date_from','date_to'] as $field) {
+            if (!isset($query[$field])) continue;
+
+            $date=$query[$field];
+
+            if (!is_string($date)
+                || !preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)
+                || !checkdate(
+                    (int)substr($date,5,2),
+                    (int)substr($date,8,2),
+                    (int)substr($date,0,4)
+                )) {
+                throw new InvalidArgumentException('INVALID_REQUEST');
+            }
+
+            $where[]=$field==='date_from'
+                ?'c.created_at>=?'
+                :'c.created_at<?';
+
+            $args[]=$field==='date_from'
+                ?BeijingTime::utcStartOfDay($date)
+                :BeijingTime::utcStartOfNextDay($date);
+        }
+
+        if (isset($query['date_from'],$query['date_to'])
+            && $query['date_from']>$query['date_to']) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $filter=' WHERE '.implode(' AND ',$where);
+
+        $summary=self::q(
+            $db,
+            'SELECT COUNT(*) AS total,
+                    COALESCE(SUM(c.reward_units),0) AS reward_units
+             FROM reward_video_claims c'.$filter,
+            $args
+        )->fetch(PDO::FETCH_ASSOC);
+
+        $items=self::q(
+            $db,
+            "SELECT CAST(c.id AS CHAR) AS id,
+                    CAST(c.user_id AS CHAR) AS user_id,
+                    c.video_key,
+                    c.watch_seconds,
+                    CAST(c.reward_units AS CHAR) AS reward_units,
+                    c.claim_day,
+                    c.created_at,
+                    CAST(e.id AS CHAR) AS contribution_entry_id,
+                    CASE
+                      WHEN w.id IS NULL THEN 'legacy'
+                      WHEN e.id IS NOT NULL THEN 'verified'
+                      ELSE 'unverified'
+                    END AS verification
+             FROM reward_video_claims c
+             LEFT JOIN reward_video_watch_sessions w
+               ON w.claim_id=c.id
+             LEFT JOIN contribution_entries e
+               ON e.id=w.contribution_entry_id
+              AND e.delta_units=c.reward_units
+              AND w.user_id=c.user_id
+              AND w.state='claimed'
+              AND EXISTS (
+                  SELECT 1 FROM contribution_accounts a
+                  WHERE a.id=e.account_id
+                    AND a.user_id=c.user_id
+              )".
+            $filter.
+            ' ORDER BY c.id DESC LIMIT '.$size.
+            ' OFFSET '.(($page-1)*$size),
+            $args
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'items'=>$items,
+            'total'=>(string)$summary['total'],
+            'reward_units'=>(string)$summary['reward_units'],
+            'page'=>$page,
+            'page_size'=>$size,
+            'timezone'=>'Asia/Shanghai'
+        ];
+    }
+
     public static function listAll(PDO $db): array
     {
         $rows = self::q(
@@ -86,7 +403,11 @@ final class RewardVideoCatalog
                     mime_type, CAST(byte_size AS CHAR) AS byte_size, state, published_at, created_at
              FROM reward_video_clips ORDER BY id DESC LIMIT 100'
         )->fetchAll(PDO::FETCH_ASSOC);
-        return ['items' => $rows, 'total' => count($rows)];
+        return [
+            'items'=>$rows,
+            'total'=>count($rows),
+            'statistics'=>self::statistics($db)
+        ];
     }
 
     public static function requirePublished(PDO $db, string $videoKey): array

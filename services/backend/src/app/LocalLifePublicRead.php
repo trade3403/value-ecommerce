@@ -81,21 +81,30 @@ final class LocalLifePublicRead
         if (strlen($category) > 64 || strlen($keyword) > 80 || preg_match('/[\x00-\x1f\x7f]/', $category.$keyword)) {
             throw new InvalidArgumentException('INVALID_REQUEST');
         }
-        $where = " WHERE BINARY s.state='published' AND s.published_at IS NOT NULL AND s.published_at<=UTC_TIMESTAMP()";
+        if ($category === 'play' || $category === 'leisure') {
+            $category = 'entertainment';
+        }
+        $from = ' FROM local_life_services s
+             JOIN local_life_categories c ON c.id=s.category_id
+             LEFT JOIN stores st ON st.merchant_id=s.merchant_id AND st.id=s.store_id
+             LEFT JOIN merchants m ON m.id=s.merchant_id';
+        $where = " WHERE BINARY s.state='published' AND c.visibility=1 AND s.published_at IS NOT NULL AND s.published_at<=UTC_TIMESTAMP()";
         $args = [];
         if ($category !== '') {
             $where .= ' AND c.category_code=?';
             $args[] = $category;
         }
         if ($keyword !== '') {
-            $where .= ' AND (s.title LIKE ? OR s.description LIKE ?)';
+            $where .= ' AND (s.title LIKE ? OR s.description LIKE ? OR m.name LIKE ? OR st.name LIKE ?)';
             $like = '%'.addcslashes($keyword, '%_\\').'%';
+            $args[] = $like;
+            $args[] = $like;
             $args[] = $like;
             $args[] = $like;
         }
         $total = (int)self::q(
             $db,
-            'SELECT COUNT(*) FROM local_life_services s JOIN local_life_categories c ON c.id=s.category_id'.$where,
+            'SELECT COUNT(*)'.$from.$where,
             $args
         )->fetchColumn();
         $offset = ($page - 1) * $size;
@@ -104,11 +113,9 @@ final class LocalLifePublicRead
             'SELECT s.public_id,c.category_code AS category_id,s.title,s.description,s.cover_object_key,
                     CAST(s.price_cents AS CHAR) AS price_cents, s.trade_mode AS service_trade_mode,
                     CAST(s.merchant_id AS CHAR) AS merchant_id,CAST(s.store_id AS CHAR) AS store_id,
-                    st.latitude,st.longitude,s.published_at
-             FROM local_life_services s
-             JOIN local_life_categories c ON c.id=s.category_id
-             LEFT JOIN stores st ON st.merchant_id=s.merchant_id AND st.id=s.store_id
-             '.$where.' ORDER BY s.published_at DESC,s.id DESC LIMIT '.$size.' OFFSET '.$offset,
+                    m.name AS merchant_name,st.name AS store_name,
+                    st.latitude,st.longitude,s.published_at'
+            .$from.$where.' ORDER BY s.published_at DESC,s.id DESC LIMIT '.$size.' OFFSET '.$offset,
             $args
         )->fetchAll(PDO::FETCH_ASSOC);
         $cfg = self::cfg($db);
@@ -151,11 +158,13 @@ final class LocalLifePublicRead
             "SELECT s.public_id,c.category_code AS category_id,s.title,s.description,s.cover_object_key,
                     CAST(s.price_cents AS CHAR) AS price_cents, s.trade_mode AS service_trade_mode,
                     CAST(s.merchant_id AS CHAR) AS merchant_id,CAST(s.store_id AS CHAR) AS store_id,
+                    m.name AS merchant_name,st.name AS store_name,
                     st.latitude,st.longitude,s.published_at
              FROM local_life_services s
              JOIN local_life_categories c ON c.id=s.category_id
              LEFT JOIN stores st ON st.merchant_id=s.merchant_id AND st.id=s.store_id
-             WHERE s.public_id=? AND BINARY s.state='published' AND s.published_at IS NOT NULL AND s.published_at<=UTC_TIMESTAMP()",
+             LEFT JOIN merchants m ON m.id=s.merchant_id
+             WHERE s.public_id=? AND BINARY s.state='published' AND c.visibility=1 AND s.published_at IS NOT NULL AND s.published_at<=UTC_TIMESTAMP()",
             [$publicId]
         )->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
@@ -189,10 +198,15 @@ final class LocalLifePublicRead
             'title' => $row['title'],
             'description' => $row['description'],
             'cover_object_key' => $row['cover_object_key'],
+            'cover_url' => LocalLifeOps::publicCoverUrl($row['cover_object_key'] ?? null),
             'price_cents' => $priceCents !== null && $priceCents !== '' ? (string)(int)$priceCents : null,
             'price_display' => $priceDisplay,
             'merchant_id' => $row['merchant_id'],
             'store_id' => $row['store_id'],
+            'merchant_name' => isset($row['merchant_name']) && is_string($row['merchant_name']) && $row['merchant_name'] !== ''
+                ? $row['merchant_name'] : null,
+            'store_name' => isset($row['store_name']) && is_string($row['store_name']) && $row['store_name'] !== ''
+                ? $row['store_name'] : null,
             'published_at' => $row['published_at'],
             'has_coordinates' => $row['latitude'] !== null && $row['longitude'] !== null,
             'distance_m' => null,

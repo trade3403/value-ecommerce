@@ -96,7 +96,7 @@
               <text class="fav-name">{{ item.name || '收藏商品' }}</text>
               <text v-if="item.summary" class="fav-desc">{{ item.summary }}</text>
               <text v-if="item.display_price" class="fav-price">{{ item.display_price }}</text>
-              <text v-else-if="item.created_at" class="fav-desc">收藏于 {{ item.created_at }}</text>
+              <text v-else-if="item.created_at" class="fav-desc">收藏于 {{ formatDisplayTime(item.created_at, '') }}</text>
             </view>
 
             <HomeButton
@@ -183,6 +183,7 @@ import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { catalogDisplayPrice } from '../utils/cart-snapshot-map.js'
 import { openTabPage, safeHideTabBar } from '../utils/tab.js'
 import { classifyApiError } from '../utils/global-state.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 const PAGE_SIZE = 20
 const bootLoading = ref(false)

@@ -17,3 +17,16 @@ test('homepage shortcuts stay the five confirmed entries', () => {
   assert.equal(labels.includes('大牌点餐'), false)
   assert.equal(labels.includes('扫码支付'), false)
 })
+
+test('homepage local-life cards stay under the five shortcuts', () => {
+  assert.match(home, /附近美食/)
+  assert.match(home, /酒店住宿/)
+  assert.match(home, /休闲娱乐/)
+  assert.match(home, /openLocalLifeCard/)
+})
+
+test('homepage daily task card stays available beside the five shortcuts', () => {
+  assert.match(home, /class="daily-task"/)
+  assert.match(home, /完成任务获得消费值/)
+  assert.match(home, /aria-label="去完成每日任务"/)
+})

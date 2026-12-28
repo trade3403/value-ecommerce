@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace app\consumer;
 
+use app\BeijingTime;
 use app\BrowsingHistoryService;
+
+require_once dirname(__DIR__).'/BeijingTime.php';
 use DomainException;
 use think\Request;
 use think\Response;
@@ -69,7 +72,7 @@ final class ConsumerBrowsingHistoryController
         $order = [];
         foreach ($items as $item) {
             $at = (string) ($item['browsed_at'] ?? $item['viewed_at'] ?? '');
-            $key = preg_match('/^(\d{4}-\d{2}-\d{2})/', $at, $m) ? $m[1] : 'unknown';
+            $key = preg_match('/^\d{4}-\d{2}-\d{2}/', $at) ? BeijingTime::beijingDateFromUtc($at) : 'unknown';
             if (!isset($map[$key])) {
                 $map[$key] = ['group_key' => $key, 'label' => $key, 'items' => []];
                 $order[] = $key;

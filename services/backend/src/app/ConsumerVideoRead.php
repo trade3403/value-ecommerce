@@ -21,7 +21,9 @@ final class ConsumerVideoRead
     public static function read(PDO $db,string $action,array $query):array
     {
         if (!$db->inTransaction()) throw new \LogicException('Transaction required');
-        $allowed=$action==='list'?['page','page_size']:['id'];
+        $allowed=$action==='list'
+            ?['page','page_size','category_id','recommended']
+            :['id'];
         if (array_diff(array_keys($query),$allowed)!==[]) throw new InvalidArgumentException('INVALID_REQUEST');
         // Require both publication states and an approved review. The latest approved
         // published version wins, even when a newer draft exists.
@@ -34,6 +36,9 @@ final class ConsumerVideoRead
             AND NOT EXISTS (SELECT 1 FROM video_versions n WHERE n.merchant_id=v.merchant_id AND n.video_id=v.video_id
                 AND n.id>v.id AND BINARY n.state='published' AND EXISTS
                 (SELECT 1 FROM video_review_requests r WHERE r.merchant_id=n.merchant_id AND r.version_id=n.id AND BINARY r.state='approved'))";
+        // VE_VIDEO_PURPOSE_FILTER
+        $scope.=" AND BINARY v.video_purpose='ordinary'";
+
         $fields='SELECT CAST(c.id AS CHAR) AS id,CAST(v.id AS CHAR) AS version_id,v.title,
         v.description,v.cover_key,
         CAST(v.merchant_id AS CHAR) AS merchant_id';
@@ -133,12 +138,69 @@ final class ConsumerVideoRead
         }
         $page=self::number($query['page']??'1',10000);
         $size=self::number($query['page_size']??'20',50);
-        $total=(string)self::q($db,'SELECT COUNT(*)'.$scope)->fetchColumn();
-        $items=self::q($db,$fields.$scope.' ORDER BY c.id DESC LIMIT '.$size.' OFFSET '.(($page-1)*$size))->fetchAll(PDO::FETCH_ASSOC);
+        // VE_VIDEO_CATEGORY_QUERY
+        $args=[];
+        $category=$query['category_id']??null;
+        $recommended=$query['recommended']??null;
+
+        if ($category!==null) {
+            if (!is_string($category)
+                || !preg_match('/^[1-9][0-9]{0,19}$/D',$category)
+                || (strlen($category)===20
+                    && strcmp($category,'18446744073709551615')>0)) {
+                throw new InvalidArgumentException('INVALID_REQUEST');
+            }
+
+            $scope.=" AND v.category_id=CAST(? AS UNSIGNED)
+                AND EXISTS (
+                    SELECT 1 FROM video_categories vc
+                    WHERE vc.id=v.category_id AND vc.enabled=1
+                )";
+
+            $args[]=$category;
+        }
+
+        if ($recommended!==null && $recommended!=='1') {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        if ($recommended==='1') {
+            $scope.=" AND c.is_recommended=1";
+        }
+
+        $order=$recommended==='1'
+            ?' ORDER BY c.recommend_sort DESC,c.id DESC'
+            :' ORDER BY c.id DESC';
+
+        $categories=self::q(
+            $db,
+            'SELECT CAST(id AS CHAR) AS id,name,sort_order
+             FROM video_categories
+             WHERE enabled=1
+             ORDER BY sort_order ASC,id ASC'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $fields.=',CAST(v.category_id AS CHAR) AS category_id';
+
+        $total=(string)self::q(
+            $db,'SELECT COUNT(*)'.$scope,$args
+        )->fetchColumn();
+
+        $items=self::q(
+            $db,$fields.$scope.$order.
+            ' LIMIT '.$size.' OFFSET '.(($page-1)*$size),
+            $args
+        )->fetchAll(PDO::FETCH_ASSOC);
         foreach ($items as &$item) {
             $item=$decorate($db,$item);
         }
         unset($item);
-        return ['items'=>$items,'total'=>$total,'page'=>$page,'page_size'=>$size];
+        return [
+            'items'=>$items,
+            'total'=>$total,
+            'page'=>$page,
+            'page_size'=>$size,
+            'categories'=>$categories
+        ];
     }
 }

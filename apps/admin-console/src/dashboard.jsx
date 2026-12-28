@@ -12,6 +12,7 @@ export function Dashboard({token,permissions,onNavigate,onExpired}){
  const [pendingCatalog,setPendingCatalog]=useState(null);
  const canReview=Array.isArray(permissions)&&permissions.includes(pagePermission('products-9'));
  const canCatalogReview=Array.isArray(permissions)&&permissions.includes(pagePermission('products-10'));
+ const canGifts=Array.isArray(permissions)&&permissions.includes(pagePermission('gifts'));
  useEffect(()=>{
   const ctrl=new AbortController();
   setResults({});
@@ -70,6 +71,15 @@ export function Dashboard({token,permissions,onNavigate,onExpired}){
   <div className="head"><div><h1>经营总览</h1><p>当前数据库记录总量 · 仅统计已授权查询范围</p></div><Space wrap><Tag color="blue">真实接口数据</Tag><Button aria-label="刷新总览" onClick={()=>refresh(n=>n+1)}>刷新总览</Button></Space></div>
   <p role="status" data-testid="dashboard-progress">已读取 {ready} / {keys.length} 项指标{failed>0?' · '+failed+' 项读取失败':''}</p>
   {failed>0&&<Alert type="warning" showIcon message="部分数据读取失败，未显示为零，请刷新重试。" style={{marginBottom:12}}/>}
+  {canGifts&&<Card className="metric" data-testid="dashboard-gifts" style={{marginBottom:12}}>
+   <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center',flexWrap:'wrap'}}>
+    <div>
+     <div className="metric-label">礼包专区</div>
+     <div className="metric-note">免费数字礼包规则已废弃。奖励规则确认前不能发布或入账。</div>
+    </div>
+    <Button type="primary" aria-label="进入礼包专区" onClick={()=>onNavigate('gifts')}>进入礼包专区</Button>
+   </div>
+  </Card>}
   {canCatalogReview&&<Card className="metric" data-testid="pending-catalog-reviews" style={{marginBottom:12}}>
    <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center',flexWrap:'wrap'}}>
     <div>

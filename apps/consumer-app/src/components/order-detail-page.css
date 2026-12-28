@@ -652,3 +652,27 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+
+/* Immutable gift composition in order details */
+.od-gift-snapshot {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #f7f6f5;
+  box-sizing: border-box;
+}
+.od-gift-title {
+  display: block;
+  color: #333;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.od-gift-part {
+  display: block;
+  color: #595959;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}

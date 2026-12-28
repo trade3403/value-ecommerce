@@ -81,6 +81,7 @@ import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { openTabPage } from '../utils/tab.js'
 import { classifyApiError } from '../utils/global-state.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 /**
  * B11-02 / C07-1：通知详情 + PATCH 已读。
@@ -99,12 +100,7 @@ const safeBody = computed(() => {
 })
 
 function formatNoticeTime(value) {
-  if (!value) return ''
-  const raw = String(value)
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) return raw
-  const pad = n => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return formatDisplayTime(value, '')
 }
 
 function icon(name) {

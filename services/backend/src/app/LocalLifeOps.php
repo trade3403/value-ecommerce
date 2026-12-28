@@ -60,7 +60,7 @@ final class LocalLifeOps
         $rows = self::q(
             $db,
             'SELECT CAST(s.id AS CHAR) AS id, s.public_id, c.category_code, c.label AS category_label,
-                    s.title, s.description, CAST(s.price_cents AS CHAR) AS price_cents, s.trade_mode, s.state,
+                    s.title, s.description, s.cover_object_key, CAST(s.price_cents AS CHAR) AS price_cents, s.trade_mode, s.state,
                     CAST(s.merchant_id AS CHAR) AS merchant_id, CAST(s.store_id AS CHAR) AS store_id, s.published_at
              FROM local_life_services s
              JOIN local_life_categories c ON c.id=s.category_id
@@ -131,6 +131,9 @@ final class LocalLifeOps
         $price = null;
         if (array_key_exists('price_cents', $body) && $body['price_cents'] !== null && $body['price_cents'] !== '') {
             if (is_int($body['price_cents'])) {
+                if ($body['price_cents'] < 0 || $body['price_cents'] > 99999999999) {
+                    throw new InvalidArgumentException('INVALID_PRICE');
+                }
                 $price = $body['price_cents'];
             } elseif (is_string($body['price_cents']) && preg_match('/^(0|[1-9][0-9]{0,10})$/D', $body['price_cents'])) {
                 $price = (int)$body['price_cents'];
@@ -152,12 +155,30 @@ final class LocalLifeOps
         }
         $merchantId = null;
         $storeId = null;
-        if (!empty($body['merchant_public_id']) && is_string($body['merchant_public_id'])) {
+        $merchantInput = $body['merchant_public_id'] ?? null;
+        $storeInput = $body['store_id'] ?? null;
+        $hasMerchant = $merchantInput !== null && $merchantInput !== '';
+        $hasStore = $storeInput !== null && $storeInput !== '';
+
+        if ($hasMerchant && (!is_string($merchantInput) || trim($merchantInput) === '')) {
+            throw new InvalidArgumentException('INVALID_MERCHANT');
+        }
+        if ($hasStore) {
+            if (!$hasMerchant) {
+                throw new InvalidArgumentException('MERCHANT_REQUIRED');
+            }
+            if ((!is_int($storeInput) && !is_string($storeInput))
+                || !preg_match('/^[1-9][0-9]{0,18}$/D', (string)$storeInput)
+                || (string)(int)$storeInput !== (string)$storeInput) {
+                throw new InvalidArgumentException('INVALID_STORE');
+            }
+        }
+        if ($hasMerchant) {
             $merchantId = (int)self::q($db, 'SELECT id FROM merchants WHERE public_id=?', [$body['merchant_public_id']])->fetchColumn();
             if ($merchantId < 1) {
                 throw new RuntimeException('NOT_FOUND');
             }
-            if (!empty($body['store_id']) && (is_string($body['store_id']) || is_int($body['store_id']))) {
+            if ($hasStore) {
                 $storeId = (int)$body['store_id'];
                 $ok = self::q($db, 'SELECT id FROM stores WHERE merchant_id=? AND id=?', [$merchantId, $storeId])->fetchColumn();
                 if ($ok === false) {
@@ -165,15 +186,17 @@ final class LocalLifeOps
                 }
             }
         }
+        $coverProvided = array_key_exists('cover_object_key', $body);
+        $cover = $coverProvided ? self::normalizeCoverKey($body['cover_object_key']) : null;
         $publicId = $body['public_id'] ?? null;
         if ($publicId === null || $publicId === '') {
             $publicId = bin2hex(random_bytes(12));
             self::q(
                 $db,
                 'INSERT INTO local_life_services(
-                    public_id,category_id,merchant_id,store_id,title,description,price_cents,trade_mode,state,published_at
-                 ) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',
-                [$publicId, (int)$catId, $merchantId, $storeId, $title, $desc, $price, $trade, $state]
+                    public_id,category_id,merchant_id,store_id,title,description,cover_object_key,price_cents,trade_mode,state,published_at
+                 ) VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',
+                [$publicId, (int)$catId, $merchantId, $storeId, $title, $desc, $cover, $price, $trade, $state]
             );
         } else {
             if (!is_string($publicId) || !preg_match('/^[a-zA-Z0-9_-]{8,32}$/D', $publicId)) {
@@ -183,15 +206,27 @@ final class LocalLifeOps
             if ($exists === false) {
                 throw new RuntimeException('NOT_FOUND');
             }
-            self::q(
-                $db,
-                'UPDATE local_life_services SET category_id=?, merchant_id=?, store_id=?, title=?, description=?,
-                    price_cents=?, trade_mode=?, state=?,
-                    published_at=CASE WHEN ?=\'published\' THEN COALESCE(published_at,UTC_TIMESTAMP()) ELSE published_at END,
-                    updated_at=UTC_TIMESTAMP()
-                 WHERE public_id=?',
-                [(int)$catId, $merchantId, $storeId, $title, $desc, $price, $trade, $state, $state, $publicId]
-            );
+            if ($coverProvided) {
+                self::q(
+                    $db,
+                    'UPDATE local_life_services SET category_id=?, merchant_id=?, store_id=?, title=?, description=?,
+                        cover_object_key=?, price_cents=?, trade_mode=?, state=?,
+                        published_at=CASE WHEN ?=\'published\' THEN COALESCE(published_at,UTC_TIMESTAMP()) ELSE published_at END,
+                        updated_at=UTC_TIMESTAMP()
+                     WHERE public_id=?',
+                    [(int)$catId, $merchantId, $storeId, $title, $desc, $cover, $price, $trade, $state, $state, $publicId]
+                );
+            } else {
+                self::q(
+                    $db,
+                    'UPDATE local_life_services SET category_id=?, merchant_id=?, store_id=?, title=?, description=?,
+                        price_cents=?, trade_mode=?, state=?,
+                        published_at=CASE WHEN ?=\'published\' THEN COALESCE(published_at,UTC_TIMESTAMP()) ELSE published_at END,
+                        updated_at=UTC_TIMESTAMP()
+                     WHERE public_id=?',
+                    [(int)$catId, $merchantId, $storeId, $title, $desc, $price, $trade, $state, $state, $publicId]
+                );
+            }
         }
         return self::listCatalog($db, 1, 20);
     }
@@ -210,8 +245,9 @@ final class LocalLifeOps
         }
         $svc = self::q(
             $db,
-            "SELECT id, title, trade_mode FROM local_life_services
-             WHERE public_id=? AND state='published' AND published_at IS NOT NULL AND published_at<=UTC_TIMESTAMP()",
+            "SELECT s.id, s.title, s.trade_mode FROM local_life_services s
+             JOIN local_life_categories c ON c.id=s.category_id
+             WHERE s.public_id=? AND s.state='published' AND c.visibility=1 AND s.published_at IS NOT NULL AND s.published_at<=UTC_TIMESTAMP()",
             [$publicId]
         )->fetch(PDO::FETCH_ASSOC);
         if (!$svc) {
@@ -226,10 +262,13 @@ final class LocalLifeOps
         }
         $prior = self::q(
             $db,
-            'SELECT id, state FROM local_life_booking_intents WHERE user_id=? AND event_key=?',
+            'SELECT id, state,service_id,trade_mode,note FROM local_life_booking_intents WHERE user_id=? AND event_key=?',
             [$userId, $eventKey]
         )->fetch(PDO::FETCH_ASSOC);
         if ($prior) {
+            if ((string)$prior['service_id'] !== (string)$svc['id'] || $prior['trade_mode'] !== $mode || (string)($prior['note'] ?? '') !== $note) {
+                throw new \DomainException('IDEMPOTENCY_CONFLICT');
+            }
             return [
                 'booked' => true,
                 'replayed' => true,
@@ -239,12 +278,18 @@ final class LocalLifeOps
                 'note' => '预约/下单意向已登记（本地记录，非第三方履约）。',
             ];
         }
-        self::q(
-            $db,
-            'INSERT INTO local_life_booking_intents(service_id,user_id,actor_user_id,event_key,trade_mode,state,note)
-             VALUES (?,?,?,?,?,?,?)',
-            [(int)$svc['id'], $userId, $actorId, $eventKey, $mode, 'submitted', $note !== '' ? $note : null]
-        );
+        try {
+            self::q(
+                $db,
+                'INSERT INTO local_life_booking_intents(service_id,user_id,actor_user_id,event_key,trade_mode,state,note)
+                 VALUES (?,?,?,?,?,?,?)',
+                [(int)$svc['id'], $userId, $actorId, $eventKey, $mode, 'submitted', $note !== '' ? $note : null]
+            );
+        } catch (\PDOException $e) {
+            if ((int)($e->errorInfo[1] ?? 0) !== 1062 || $db->inTransaction()) throw $e;
+            if (!self::q($db, 'SELECT id FROM local_life_booking_intents WHERE user_id=? AND event_key=?', [$userId, $eventKey])->fetchColumn()) throw $e;
+            return self::book($db, $userId, $actorId, $publicId, $eventKey, $note);
+        }
         return [
             'booked' => true,
             'replayed' => false,
@@ -252,9 +297,108 @@ final class LocalLifeOps
             'trade_mode' => $mode,
             'title' => $svc['title'],
             'note' => $mode === 'purchase'
-                ? '购买意向已登记；可继续走平台订单支付（本地测试通道）。'
+                ? '购买意向已登记，尚未生成正式支付订单。'
                 : '预约意向已登记，待门店确认。',
         ];
+    }
+
+
+
+    public static function listAdminIntents(
+        PDO $db, int $page, int $size
+    ): array {
+        if ($page < 1 || $page > 10000
+            || $size < 1 || $size > 100) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $total = (int)self::q(
+            $db,
+            'SELECT COUNT(*) FROM local_life_booking_intents'
+        )->fetchColumn();
+
+        $offset = ($page - 1) * $size;
+
+        $rows = self::q(
+            $db,
+            'SELECT CAST(i.id AS CHAR) AS intent_id, CAST(i.user_id AS CHAR) AS user_id, s.public_id AS service_public_id, s.title AS current_title, i.trade_mode,i.state,i.created_at FROM local_life_booking_intents i JOIN local_life_services s ON s.id=i.service_id ORDER BY i.created_at DESC, i.id DESC LIMIT '
+                .$size.' OFFSET '.$offset
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'items'=>$rows,
+            'page'=>$page,
+            'page_size'=>$size,
+            'total'=>$total,
+            'has_more'=>($page*$size)<$total
+        ];
+    }
+
+    public static function listIntents(
+        PDO $db, int $userId, int $page, int $size
+    ): array {
+        if ($userId < 1 || $page < 1 || $page > 10000
+            || $size < 1 || $size > 100) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $total = (int)self::q(
+            $db,
+            'SELECT COUNT(*) FROM local_life_booking_intents WHERE user_id=?',
+            [$userId]
+        )->fetchColumn();
+
+        $offset = ($page - 1) * $size;
+
+        $rows = self::q(
+            $db,
+            'SELECT CAST(i.id AS CHAR) AS intent_id, s.public_id AS service_public_id, s.title AS current_title, i.trade_mode,i.state,i.note,i.created_at FROM local_life_booking_intents i JOIN local_life_services s ON s.id=i.service_id WHERE i.user_id=? ORDER BY i.id DESC LIMIT '.$size.' OFFSET '.$offset,
+            [$userId]
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'items'=>$rows,
+            'page'=>$page,
+            'page_size'=>$size,
+            'total'=>$total,
+            'has_more'=>($page*$size)<$total
+        ];
+    }
+
+    public static function publicCoverUrl(mixed $key): ?string
+    {
+        if (!is_string($key)) {
+            return null;
+        }
+        $key = trim($key);
+        if ($key === '') {
+            return null;
+        }
+        if (preg_match('#\A/?(static/(?:home|local-life)/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp))\z#D', $key, $m)) {
+            return '/'.$m[1];
+        }
+        return null;
+    }
+
+    public static function normalizeCoverKey(mixed $key): ?string
+    {
+        if ($key === null || $key === '') {
+            return null;
+        }
+        if (!is_string($key)) {
+            throw new InvalidArgumentException('INVALID_COVER');
+        }
+        $key = trim($key);
+        if ($key === '') {
+            return null;
+        }
+        if (preg_match('#\A/?(static/(?:home|local-life)/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp))\z#D', $key, $m)) {
+            return $m[1];
+        }
+        if (preg_match('#\Alocal/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)\z#D', $key)) {
+            return $key;
+        }
+        throw new InvalidArgumentException('INVALID_COVER');
     }
 
     public static function actionFor(?string $serviceTrade, array $cfg): array

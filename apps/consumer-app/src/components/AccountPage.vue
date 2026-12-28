@@ -192,7 +192,8 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { isConsumerApiConfigured } from '../api/client.js'
 import { assetUrl } from '../utils/assets.js'
-import { openTabPage, safeHideTabBar } from '../utils/tab.js'
+import { isTabPage, openTabPage, safeHideTabBar } from '../utils/tab.js'
+import { isRestoreRouteAllowed, takePendingRestoreRoute } from '../utils/global-state.js'
 
 /**
  * B8-01 / B15-01：注册登录共用页，无 TabBar。
@@ -207,6 +208,7 @@ const agreed = ref(false)
 const busy = ref(false)
 const scrollIntoView = ref('')
 const accountMessage = ref('请输入账号和密码登录。')
+const redirectRoute = ref('')
 
 const submitLabel = computed(() => {
   if (busy.value) return '正在连接…'
@@ -308,7 +310,7 @@ async function submitAccount() {
     await consumerApi.auth.me()
     accountMessage.value = accountMode.value === 'register' ? '注册并登录成功。' : '登录成功。'
     showConsumerToast({ title: accountMode.value === 'register' ? '注册成功' : '登录成功', icon: 'success' })
-    openTabPage('/pages/mine/index')
+    openAfterLogin()
   } catch (error) {
     accountMessage.value = error?.message || (accountMode.value === 'register' ? '注册失败，请稍后重试。' : '登录失败，请稍后重试。')
   } finally {
@@ -316,10 +318,42 @@ async function submitAccount() {
   }
 }
 
+function openAfterLogin() {
+  const pending = takePendingRestoreRoute()
+  const target = isRestoreRouteAllowed(redirectRoute.value)
+    ? redirectRoute.value
+    : (isRestoreRouteAllowed(pending) ? pending : '')
+  if (!target) {
+    openTabPage('/pages/mine/index')
+    return
+  }
+  const path = String(target).split('?')[0]
+  if (isTabPage(path)) {
+    openTabPage(path)
+    return
+  }
+  uni.redirectTo({
+    url: target,
+    fail: () => uni.reLaunch({ url: target }),
+  })
+}
+
 onLoad((query) => {
   safeHideTabBar()
   if (query?.mode === 'register') accountMode.value = 'register'
   if (query?.mode === 'login') accountMode.value = 'login'
+  const raw = String(query?.redirect || '')
+  let decoded = raw
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const next = decodeURIComponent(decoded)
+      if (next === decoded) break
+      decoded = next
+    } catch {
+      break
+    }
+  }
+  redirectRoute.value = decoded
 })
 </script>
 

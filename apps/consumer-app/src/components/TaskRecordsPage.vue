@@ -9,17 +9,6 @@
         @back="goBack"
       />
     </template>
-    <template #sticky>
-      <view v-if="filters.length" class="trc-filters">
-        <HomeButton
-          v-for="f in filters"
-          :key="f.id"
-          class="trc-filter"
-          :class="{ 'is-active': activeFilter === f.id }"
-          @click="changeFilter(f.id)"
-        >{{ f.label }}</HomeButton>
-      </view>
-    </template>
     <view class="trc-body">
       <AppListState v-if="bootLoading && !payload" kind="loading" title="正在加载记录…" />
       <template v-else>
@@ -53,7 +42,7 @@
                 <text class="trc-title">{{ item.title }}</text>
                 <text class="trc-status" :class="`is-${item.status_tone}`">{{ item.status_label }}</text>
               </view>
-              <text class="trc-meta">提交 {{ item.submitted_at_label }}</text>
+              <text class="trc-meta">完成 {{ item.submitted_at_label }}</text>
               <text class="trc-reward">{{ item.reward_display }}</text>
               <text v-if="!item.reward_confirmed" class="trc-hint">{{ item.note || '提交≠完成；奖励待核验' }}</text>
             </HomeButton>
@@ -87,27 +76,14 @@ import AppPagination from './AppPagination.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
-import { formatDisplayTime, taskDisplayTitle, taskKindLabel, taskStateLabel } from '../utils/display-labels.js'
-
-const DEFAULT_FILTERS = [
-  { id: 'all', label: '全部' },
-  { id: 'pending', label: '待确认' },
-  { id: 'completed', label: '已完成' },
-  { id: 'rejected', label: '未通过' },
-]
+import { formatDisplayTime, taskDisplayTitle, taskKindLabel } from '../utils/display-labels.js'
 
 const bootLoading = ref(false)
 const payload = ref(null)
 const items = ref([])
-const activeFilter = ref('all')
 const page = ref(1)
 const pageSize = 4
-const serverFilters = ref([])
-const forceEmpty = ref(false)
-const forceQueryFailed = ref(false)
-const forceUnavailable = ref(false)
 
-const filters = computed(() => (serverFilters.value.length ? serverFilters.value : DEFAULT_FILTERS))
 const hasMore = computed(() => Boolean(payload.value?.has_more))
 const totalCount = computed(() => {
   const raw = payload.value?.total
@@ -126,7 +102,7 @@ const fatalError = computed(() => {
 })
 const emptyState = computed(() => {
   if (fatalError.value || items.value.length) return null
-  return payload.value?.empty || (payload.value?.total === 0 ? { title: '暂无任务记录', description: '完成任务并经确认后显示' } : null)
+  return payload.value?.empty || (payload.value?.total === 0 ? { title: '暂无任务记录', description: '完成任务并经服务端核验后显示' } : null)
 })
 
 function icon(name) {
@@ -136,22 +112,24 @@ function icon(name) {
 async function fetchPage(nextPage) {
   bootLoading.value = true
   try {
-    // Formal path: GET /tasks/submissions (published tasks only; no evidence/reward fields).
-    const data = await consumerApi.tasks.submissions({
+    const data = await consumerApi.tasks.completions({
       page: nextPage,
       page_size: pageSize,
     })
     const rows = Array.isArray(data?.items) ? data.items : []
-    const filtered = activeFilter.value === 'all'
-      ? rows
-      : rows.filter((row) => String(row.state || '') === activeFilter.value)
-    const mapped = filtered.map((row) => ({
+    const mapped = rows.map((row) => ({
       id: String(row.id),
       title: taskDisplayTitle(row.title, row.kind),
-      status: row.state || '',
-      status_label: taskStateLabel(row.state),
+      status: row.state || 'verified',
+      status_label: '已完成',
+      status_tone: 'ok',
       subtitle: row.kind ? `类型：${taskKindLabel(row.kind)}` : '',
       created_at: formatDisplayTime(row.created_at, ''),
+      submitted_at_label: formatDisplayTime(row.created_at, ''),
+      reward_display: row.reward_units ? `已发放 ${row.reward_units} 消费值` : '奖励已按配置发放',
+      reward_confirmed: true,
+      note: '',
+      detail: row.task_id ? { path: `/pages/task-detail/index?id=${encodeURIComponent(row.task_id)}` } : null,
     }))
     payload.value = {
       query_ok: true,
@@ -160,13 +138,12 @@ async function fetchPage(nextPage) {
       total: data?.total,
       page: data?.page || nextPage,
       has_more: Number(data?.total || 0) > nextPage * pageSize,
-      empty: mapped.length ? null : { title: '暂无任务记录', description: '提交不等于完成或奖励到账' },
+      empty: mapped.length ? null : { title: '暂无任务记录', description: '完成任务并经服务端核验后显示' },
     }
     items.value = mapped
     page.value = Number(data?.page) || nextPage
     if (typeof window !== 'undefined') {
       window.__taskRecordsDebug = {
-        filter: activeFilter.value,
         count: items.value.length,
         total: data?.total,
         page: page.value,
@@ -191,13 +168,6 @@ async function fetchPage(nextPage) {
 }
 
 function reload() { page.value = 1; fetchPage(1) }
-function changeFilter(id) {
-  if (!id || id === activeFilter.value) return
-  if (!filters.value.some((f) => f.id === id)) return
-  activeFilter.value = id
-  page.value = 1
-  fetchPage(1)
-}
 function canGoNext() {
   if (totalCount.value != null) return page.value < Math.max(1, Math.ceil(totalCount.value / pageSize))
   return hasMore.value
@@ -217,13 +187,8 @@ function goBack() {
 }
 function toast(title) { showConsumerToast({ title, icon: 'none' }) }
 
-onLoad((query) => {
+onLoad(() => {
   try { if (typeof uni.hideTabBar === 'function') uni.hideTabBar({ animation: false }) } catch { /* */ }
-  forceEmpty.value = query?.demo === 'empty' || query?.empty === '1'
-  forceQueryFailed.value = query?.demo === 'error' || query?.query_failed === '1'
-  forceUnavailable.value = query?.demo === 'unavailable' || query?.unavailable === '1'
-  if (query?.demo === 'filtered') activeFilter.value = 'completed'
-  if (query?.status || query?.filter) activeFilter.value = String(query.status || query.filter)
   reload()
 })
 </script>

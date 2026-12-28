@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace app\consumer;
 
 require_once __DIR__ . '/ConsumerCapability.php';
+require_once dirname(__DIR__) . '/BeijingTime.php';
 
+use app\BeijingTime;
 use think\Request;
 use think\Response;
 
@@ -99,6 +101,7 @@ final class ConsumerProfileController
                 \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
                 \PDO::ATTR_TIMEOUT => 3,
             ]);
+            $db->exec("SET time_zone='+00:00'");
             $data = ConsumerAvatar::read($db, $file);
             return \think\Response::create($data['bytes'], 'html', 200)->header([
                 'Content-Type' => $data['mime_type'],
@@ -180,8 +183,8 @@ final class ConsumerProfileController
         try {
             $scope = ' FROM product_favorites WHERE user_id=CAST(? AS UNSIGNED)';
             $args = [$ctx['session']['user_id']];
-            if ($from !== null) { $scope .= ' AND created_at>=?'; $args[] = $from.' 00:00:00'; }
-            if ($to !== null) { $scope .= ' AND created_at<=?'; $args[] = $to.' 23:59:59'; }
+            if ($from !== null) { $scope .= ' AND created_at>=?'; $args[] = BeijingTime::utcStartOfDay($from); }
+            if ($to !== null) { $scope .= ' AND created_at<?'; $args[] = BeijingTime::utcStartOfNextDay($to); }
             $q = $ctx['db']->prepare('SELECT COUNT(*)'.$scope); $q->execute($args); $total = (int) $q->fetchColumn();
             $dir = $sort === 'oldest' ? 'ASC' : 'DESC';
             $q = $ctx['db']->prepare('SELECT CAST(merchant_id AS CHAR) AS merchant_id,CAST(product_id AS CHAR) AS product_id,created_at'.$scope.' ORDER BY created_at '.$dir.',merchant_id '.$dir.',product_id '.$dir.' LIMIT '.$size.' OFFSET '.(($page-1)*$size));
@@ -225,8 +228,8 @@ final class ConsumerProfileController
             $db->beginTransaction();
             $scope=' FROM account_security_events WHERE user_id=CAST(? AS UNSIGNED)';
             $args=[$ctx['session']['user_id']];
-            if ($from!==null) {$scope.=' AND created_at>=?';$args[]=$from.' 00:00:00';}
-            if ($to!==null) {$scope.=' AND created_at<=?';$args[]=$to.' 23:59:59';}
+            if ($from!==null) {$scope.=' AND created_at>=?';$args[]=BeijingTime::utcStartOfDay($from);}
+            if ($to!==null) {$scope.=' AND created_at<?';$args[]=BeijingTime::utcStartOfNextDay($to);}
             $q=$db->prepare('SELECT COUNT(*)'.$scope);$q->execute($args);$total=(string)$q->fetchColumn();
             $dir=$sort==='oldest'?'ASC':'DESC';
             $q=$db->prepare('SELECT event_kind,outcome,channel,created_at'.$scope.' ORDER BY created_at '.$dir.',id '.$dir.' LIMIT '.$size.' OFFSET '.(($page-1)*$size));
@@ -255,8 +258,8 @@ final class ConsumerProfileController
             $db->beginTransaction();
             $scope=' FROM merchant_onboarding_requests r JOIN merchants m ON m.id=r.merchant_id WHERE r.applicant_user_id=CAST(? AS UNSIGNED) AND r.submitted_at IS NOT NULL AND r.review_status<>?';
             $args=[$ctx['session']['user_id'],'draft'];
-            if ($from!==null) {$scope.=' AND r.submitted_at>=?';$args[]=$from.' 00:00:00';}
-            if ($to!==null) {$scope.=' AND r.submitted_at<=?';$args[]=$to.' 23:59:59';}
+            if ($from!==null) {$scope.=' AND r.submitted_at>=?';$args[]=BeijingTime::utcStartOfDay($from);}
+            if ($to!==null) {$scope.=' AND r.submitted_at<?';$args[]=BeijingTime::utcStartOfNextDay($to);}
             $q=$db->prepare('SELECT COUNT(*)'.$scope);$q->execute($args);$total=(string)$q->fetchColumn();
             $dir=$sort==='oldest'?'ASC':'DESC';
             $q=$db->prepare('SELECT CAST(r.id AS CHAR) AS id,r.legal_name,r.merchant_kind,r.review_status,r.submitted_at,r.reviewed_at,m.public_id AS merchant_public_id,m.name AS merchant_name'.$scope.' ORDER BY r.submitted_at '.$dir.',r.id '.$dir.' LIMIT '.$size.' OFFSET '.(($page-1)*$size));

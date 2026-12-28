@@ -38,6 +38,11 @@ const MESSAGES = {
   HTTP_503: '服务暂不可用，请稍后重试。',
   NOT_FOUND: '记录不存在或不可访问。',
   ALREADY_APPLIED: '你已有进行中或已通过的入驻申请。',
+  TASK_NOT_READY: '任务条件尚未完成，请先按说明完成操作。',
+  REWARD_NOT_CONFIGURED: '该任务奖励尚未配置。',
+  RULE_NOT_CONFIGURED: '礼包奖励规则尚未确认，当前不开放领取。',
+  USE_SIGNIN_ENDPOINT: '请通过每日签到完成该任务。',
+  USE_COMPLETE_ENDPOINT: '请通过任务完成入口领取奖励。',
 }
 
 export class ConsumerApiError extends Error {

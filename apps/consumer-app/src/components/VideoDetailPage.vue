@@ -42,6 +42,7 @@
               playsinline
               style="width:100%;height:100%;background:#111"
               @play="onMediaPlay"
+              @timeupdate="onMediaTimeUpdate"
               @pause="onMediaPause"
               @ended="onMediaPause"
               @error="onMediaError"
@@ -160,10 +161,11 @@ const mediaSrc = computed(() => {
 
   if (url !== expected) return ''
 
-  // H5 same-origin media channel.
+  // H5 same-origin media channel. Root-relative /api must stay on the site
+  // origin; otherwise /consumer-app/ base turns it into an HTML fallback.
   // Native APP API origin requires separate packaging verification.
   // #ifdef H5
-  return url
+  return catalogMediaUrl(url)
   // #endif
 
   // #ifndef H5
@@ -182,7 +184,7 @@ function updatePlaying(value) {
 
 let reportedPlayback = ''
 
-function onMediaPlay() {
+function reportPlayStart() {
   const version = item.value?.playback?.version_id
   const key = `${videoId.value}:${version || ''}`
 
@@ -194,8 +196,18 @@ function onMediaPlay() {
       videoId.value, version, 'play_start'
     )
   }
+}
+
+function onMediaPlay() {
   mediaError.value = ''
   updatePlaying(true)
+}
+
+function onMediaTimeUpdate(event) {
+  const current = Number(event?.detail?.currentTime ?? event?.target?.currentTime ?? 0)
+  if (Number.isFinite(current) && current > 0) {
+    reportPlayStart()
+  }
 }
 
 function onMediaPause() {

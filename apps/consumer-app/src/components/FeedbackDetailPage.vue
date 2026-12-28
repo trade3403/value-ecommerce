@@ -46,7 +46,7 @@
             <text class="fdl-status-title">{{ item.status_label || '状态待确认' }}</text>
             <text class="fdl-status-sub">
               {{ item.type_label || '其他' }}
-              <text v-if="item.updated_at_label"> · 更新于 {{ item.updated_at_label }}</text>
+              <text v-if="item.updated_at_label || item.updated_at"> · 更新于 {{ formatDisplayTime(item.updated_at || item.updated_at_label, '') }}</text>
             </text>
           </view>
         </view>
@@ -60,15 +60,15 @@
           </view>
           <view class="fdl-meta-row">
             <text class="fdl-meta-key">提交时间</text>
-            <text class="fdl-meta-value">{{ item.created_at_label || item.created_at || '—' }}</text>
+            <text class="fdl-meta-value">{{ formatDisplayTime(item.created_at || item.created_at_label, '—') }}</text>
           </view>
         </view>
 
         <view v-if="item.reply" class="fdl-card fdl-reply">
           <text class="fdl-heading">平台回复</text>
           <text class="fdl-content">{{ item.reply.content }}</text>
-          <text v-if="item.reply.replied_at_label" class="fdl-reply-time">
-            {{ item.reply.replied_at_label }}
+          <text v-if="item.reply.replied_at_label || item.reply.replied_at" class="fdl-reply-time">
+            {{ formatDisplayTime(item.reply.replied_at || item.reply.replied_at_label, '') }}
           </text>
           <text v-if="item.reply.preview" class="fdl-preview-tag">预览示例 · 非正式处理结果</text>
         </view>
@@ -85,7 +85,7 @@
               <view class="fdl-dot" />
               <text class="fdl-node-title">{{ node.title }}</text>
               <text v-if="node.description" class="fdl-node-desc">{{ node.description }}</text>
-              <text v-if="node.time" class="fdl-node-time">{{ node.time }}</text>
+              <text v-if="node.time" class="fdl-node-time">{{ formatDisplayTime(node.time, '') }}</text>
             </view>
           </view>
           <text v-else class="fdl-empty-timeline">暂无处理记录</text>
@@ -116,6 +116,7 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 const feedbackId = ref('')
 const bootLoading = ref(true)

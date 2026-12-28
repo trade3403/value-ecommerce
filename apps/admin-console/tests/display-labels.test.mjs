@@ -11,4 +11,8 @@ test('admin labels hide raw internal codes', () => {
   assert.equal(fieldDisplay('event_kind', 'gift_grant'), '礼包发放')
   assert.equal(fieldDisplay('state', 'draft'), '待确认')
   assert.equal(fieldDisplay('reason_code', 'quality_issue'), '商品质量问题')
+  assert.equal(fieldDisplay('category_code', 'burger'), '汉堡')
+  assert.equal(fieldDisplay('category_code', 'coffee'), '咖啡')
+  assert.equal(fieldDisplay('category_code', 'salad'), '轻食')
+  assert.equal(fieldDisplay('category_code', 'noodles'), '面食')
 })

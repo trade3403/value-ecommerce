@@ -328,8 +328,9 @@
 
 .tasks-go {
   flex-shrink: 0;
-  width: calc(var(--tr) * 137);
-  height: calc(var(--tr) * 56);
+  min-width: max(calc(var(--tr) * 137), 48px);
+  min-height: max(calc(var(--tr) * 56), 48px);
+  padding: 0 calc(var(--tr) * 16);
   border-radius: calc(var(--tr) * 28);
   background: linear-gradient(180deg, #f33d32 0%, #d50008 100%);
   color: #fff;
@@ -338,6 +339,18 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.tasks-done-label {
+  flex-shrink: 0;
+  min-width: max(calc(var(--tr) * 137), 48px);
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #166534;
+  font-size: calc(var(--tr) * 23);
+  font-weight: 600;
 }
 
 .tasks-records-entry {

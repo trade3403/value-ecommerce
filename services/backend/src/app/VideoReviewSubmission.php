@@ -70,7 +70,7 @@ final class VideoReviewSubmission
             }
             $draft = self::q(
                 $db,
-                "SELECT v.content_hash,
+                "SELECT v.content_hash,v.category_id,
                         CAST(v.video_id AS CHAR) AS video_id
                  FROM video_versions v
                  JOIN video_content c
@@ -144,6 +144,22 @@ final class VideoReviewSubmission
                 }
                 $id = $existing['id'];
             } else {
+                // VE_VIDEO_CATEGORY_REVIEW_GATE
+                if ($draft['category_id']===null) {
+                    throw new DomainException('INVALID_REQUEST');
+                }
+
+                $category=self::q(
+                    $db,
+                    'SELECT id FROM video_categories
+                     WHERE id=? AND enabled=1 FOR UPDATE',
+                    [$draft['category_id']]
+                )->fetchColumn();
+
+                if ($category===false) {
+                    throw new DomainException('INVALID_STATE');
+                }
+
                 $prior = self::q(
                     $db,
                     'SELECT id FROM video_review_requests

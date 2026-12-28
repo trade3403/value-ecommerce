@@ -86,6 +86,14 @@ const RESTORE_ROUTE_WHITELIST = Object.freeze([
   /^\/pages\/settings\//,
   /^\/pages\/profile\//,
   /^\/pages\/message-center\//,
+  /^\/pages\/gifts\//,
+  /^\/pages\/gift-detail\//,
+  /^\/pages\/gift-records\//,
+  /^\/pages\/member-gift\//,
+  /^\/pages\/food\//,
+  /^\/pages\/food-brand\//,
+  /^\/pages\/local-life\//,
+  /^\/pages\/local-service\//,
 ])
 
 const listeners = new Set()

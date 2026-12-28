@@ -159,7 +159,9 @@ assert expect(orders + "?status=shipped", 200, token=owner_token)["data"]["total
 assert expect(orders + "?status=draft", 200, token=owner_token)["data"]["total"] == 0
 assert expect(orders + "?status=reserved", 200, token=other_token)["data"]["total"] == 0
 assert expect(orders + "?status=draft", 200, token=other_token)["data"]["total"] == 1
-order_day = owner_orders["items"][0]["created_at"][:10]
+from datetime import datetime, timedelta, timezone
+order_stamp = owner_orders["items"][0]["created_at"][:19]
+order_day = (datetime.strptime(order_stamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
 assert expect(orders + "?date_from=" + order_day + "&date_to=" + order_day, 200, token=owner_token)["data"]["total"] == 2
 assert expect(orders + "?date_to=2000-01-01", 200, token=owner_token)["data"]["total"] == 0
 oldest_orders = expect(orders + "?sort=oldest", 200, token=owner_token)["data"]["items"]

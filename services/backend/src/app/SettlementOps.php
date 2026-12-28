@@ -8,6 +8,8 @@ use InvalidArgumentException;
 use PDO;
 use RuntimeException;
 
+require_once __DIR__.'/BeijingTime.php';
+
 /**
  * Admin-configurable merchant settlement + provider commission.
  * Rates/cycle live in settlement_ops_config; statements use those values at generation time.
@@ -462,13 +464,11 @@ final class SettlementOps
             throw new InvalidArgumentException('INVALID_PERIOD');
         }
         $v = str_replace('T', ' ', $v);
-        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
-            return $v.' 00:00:00';
+        try {
+            return BeijingTime::beijingToUtc($v);
+        } catch (\InvalidArgumentException) {
+            throw new InvalidArgumentException('INVALID_PERIOD');
         }
-        if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $v)) {
-            return $v.':00';
-        }
-        return $v;
     }
 
     private static function amountToCents(string $amount): int

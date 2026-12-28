@@ -59,6 +59,97 @@ final class OrderDraftService
     }
 
     /** Merchandise subtotal only; no freight, promotion or payment claim. */
+
+    /**
+     * Snapshot gift composition without changing inventory.
+     * Existing gift SKUs remain independently stocked.
+     */
+    private static function giftCompositionLocked(
+        PDO $db,int $merchant,int $sku,int $qty
+    ): ?array {
+        if (!$db->inTransaction()) {
+            throw new \LogicException('Transaction required');
+        }
+
+        $ready=(int)self::q(
+            $db,
+            "SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA=DATABASE()
+             AND TABLE_NAME IN
+             ('gift_zone_products','gift_pack_items')"
+        )->fetchColumn();
+
+        if ($ready===0) return null;
+
+        if ($ready!==2) {
+            throw new DomainException('GIFT_SCHEMA_INCOMPLETE');
+        }
+
+        $product=self::q(
+            $db,
+            'SELECT product_id FROM product_skus
+             WHERE merchant_id=? AND id=?',
+            [$merchant,$sku]
+        )->fetchColumn();
+
+        if ($product===false) return null;
+
+        $association=self::q(
+            $db,
+            'SELECT listed FROM gift_zone_products
+             WHERE product_id=? FOR UPDATE',
+            [$product]
+        )->fetchColumn();
+
+        if ($association===false) return null;
+
+        $snapshotReady=(int)self::q(
+            $db,
+            "SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA=DATABASE()
+             AND TABLE_NAME='order_gift_snapshots'"
+        )->fetchColumn();
+
+        if ($snapshotReady!==1) {
+            throw new DomainException('GIFT_SNAPSHOT_UNAVAILABLE');
+        }
+
+        $items=self::q(
+            $db,
+            'SELECT CAST(i.component_sku_id AS CHAR) AS sku_id,
+                    CAST(s.product_id AS CHAR) AS product_id,
+                    p.name AS product_name,
+                    s.sku_code,s.spec_label,
+                    i.quantity
+             FROM gift_pack_items i
+             JOIN product_skus s ON s.id=i.component_sku_id
+             JOIN products p ON p.id=s.product_id
+             WHERE i.gift_product_id=?
+             ORDER BY i.component_sku_id
+             FOR UPDATE',
+            [$product]
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($items as &$item) {
+            $item['quantity']=(int)$item['quantity'];
+
+            if ($item['quantity']<1) {
+                throw new DomainException('INVALID_GIFT_COMPOSITION');
+            }
+
+            $item['total_quantity']=$item['quantity']*$qty;
+        }
+        unset($item);
+
+        return [
+            'gift_product_id'=>(string)$product,
+            'gift_sku_id'=>(string)$sku,
+            'gift_quantity'=>$qty,
+            'inventory_mode'=>'independent_sku',
+            'items'=>$items
+        ];
+    }
+
     public static function quoteLocked(PDO $db,int $merchant,int $buyer,int $store,array $items,callable $eligible,?int $address=null): array
     {
         if (!$db->inTransaction()) throw new \LogicException('Transaction required');
@@ -70,6 +161,13 @@ final class OrderDraftService
             $unit=self::cents((string)$offer['price']);$total+=$unit*$qty;
             if ($total>self::MAX_CENTS) throw new DomainException('AMOUNT_OVERFLOW');
             $quoted[]=['sku_id'=>(string)$sku,'quantity'=>$qty,'unit_price'=>self::money($unit),'line_amount'=>self::money($unit*$qty),'product_name'=>$offer['name'],'spec_label'=>$offer['spec_label']];
+            $gift=self::giftCompositionLocked(
+                $db,$merchant,$sku,$qty
+            );
+
+            if ($gift!==null) {
+                $quoted[count($quoted)-1]['gift_snapshot']=$gift;
+            }
         }
         $amount=self::money($total);
         $fingerprint=hash('sha256',json_encode(['merchandise-quote-v1',(string)$merchant,(string)$buyer,(string)$store,$quoted,$amount],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
@@ -144,6 +242,31 @@ final class OrderDraftService
                     self::q($db,'INSERT INTO order_items(merchant_id,order_id,sku_id,sku_name_snapshot,quantity,unit_price,product_name_snapshot,sku_code_snapshot,spec_label_snapshot,line_amount,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',[$merchant,$order,$sku,$row['name'],$qty,self::money($unit),$row['name'],$skuMeta['sku_code'],$skuMeta['spec_label'],self::money($unit*$qty)]);
                 } else {
                     self::q($db,'INSERT INTO order_items(merchant_id,order_id,sku_id,sku_name_snapshot,quantity,unit_price) VALUES (?,?,?,?,?,?)',[$merchant,$order,$sku,$row['name'],$qty,self::money($unit)]);
+                }
+
+                $gift=self::giftCompositionLocked(
+                    $db,$merchant,$sku,$qty
+                );
+
+                if ($gift!==null) {
+                    self::q(
+                        $db,
+                        'INSERT INTO order_gift_snapshots
+                         (merchant_id,order_id,gift_sku_id,
+                          gift_product_id,gift_quantity,
+                          inventory_mode,composition_json)
+                         VALUES (?,?,?,?,?,?,?)',
+                        [
+                            $merchant,$order,$sku,
+                            $gift['gift_product_id'],$qty,
+                            $gift['inventory_mode'],
+                            json_encode(
+                                $gift['items'],
+                                JSON_THROW_ON_ERROR |
+                                JSON_UNESCAPED_UNICODE
+                            )
+                        ]
+                    );
                 }
             }
             $amount=self::money($total);

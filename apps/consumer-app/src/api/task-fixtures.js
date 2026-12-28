@@ -3,6 +3,8 @@
  * preview=true；不推断奖励与完成；不将提交等同于完成。
  */
 
+import { formatDisplayTime } from '../utils/display-labels.js'
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
@@ -167,11 +169,7 @@ const RECORDS = [
 ]
 
 function formatTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return String(iso)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatDisplayTime(iso, '')
 }
 
 export function buildTaskDetail(id, {

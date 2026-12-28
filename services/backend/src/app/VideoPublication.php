@@ -69,6 +69,7 @@ final class VideoPublication
                         d.decision,
                         d.content_sha256 AS reviewed_sha,
                         v.content_hash,
+                        v.video_purpose,
                         v.state AS version_state,
                         c.state AS video_state,
                         m.status AS merchant_status,
@@ -133,6 +134,16 @@ final class VideoPublication
                 ) || $row['version_state'] !== $row['video_state']) {
                     throw new DomainException('INVALID_STATE');
                 }
+                // VE_REWARD_PUBLICATION_GATE
+                // Merchant reward funding is not yet confirmed.
+                // Never publish reward content through the
+                // ordinary short-video publication path.
+                if ($row['video_purpose']!=='ordinary') {
+                    throw new DomainException(
+                        'REWARD_PUBLICATION_DISABLED'
+                    );
+                }
+
                 $other = self::q(
                     $db,
                     "SELECT id FROM video_versions

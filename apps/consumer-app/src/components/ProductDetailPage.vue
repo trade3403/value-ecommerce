@@ -101,6 +101,29 @@
               mode="aspectFit"
             />
           </HomeButton>
+          <HomeButton
+            v-if="storeEntry"
+            class="detail-option"
+            :aria-label="'进入店铺' + storeEntry.name"
+            @click="openStore"
+          >
+            <view class="detail-option-main">
+              <text class="detail-option-key">店铺</text>
+              <text class="detail-option-value">{{ storeEntry.name }} · 进店收藏</text>
+            </view>
+            <image
+              class="detail-option-chevron"
+              :src="assetUrl('static/icons/next.svg')"
+              mode="aspectFit"
+            />
+          </HomeButton>
+        </view>
+
+        <view v-if="packItems.length" class="detail-intro">
+          <text class="detail-intro-title">礼包内容</text>
+          <text v-for="item in packItems" :key="item.sku_id" class="detail-intro-text">
+            {{ item.product_name }} {{ item.spec_label || '' }} × {{ item.quantity }}
+          </text>
         </view>
 
         <view v-if="introVisible" class="detail-intro">
@@ -200,6 +223,8 @@ const favorited = ref(false)
 const favoriteMerchantId = ref('')
 const favoriteBusy = ref(false)
 
+const packItems = computed(() => Array.isArray(product.value?.pack_items) ? product.value.pack_items : [])
+
 const gallery = computed(() => {
   const images = []
   const cover = typeof product.value?.cover_url === 'string' ? product.value.cover_url.trim() : ''
@@ -230,6 +255,16 @@ const metaText = computed(() => {
     product.value?.unit_name ? `单位 ${product.value.unit_name}` : '',
   ].map((value) => (typeof value === 'string' ? value.trim() : '')).filter(Boolean)
   return parts.join(' · ')
+})
+
+const storeEntry = computed(() => {
+  const skus = Array.isArray(product.value?.skus) ? product.value.skus : []
+  const selected = realCartSku()
+  const sku = selected || skus.find((row) => row?.store_id != null && String(row.store_id).trim())
+  const storeId = sku?.store_id == null ? '' : String(sku.store_id).trim()
+  if (!storeId) return null
+  const name = String(sku.store_name || product.value?.merchant_name || '店铺').trim() || '店铺'
+  return { id: storeId, name }
 })
 
 const displayPrice = computed(() => catalogDisplayPrice(product.value))
@@ -562,6 +597,18 @@ function back() {
 
 function share() {
   toast('分享服务尚未接入')
+}
+
+function openStore() {
+  const storeId = storeEntry.value?.id
+  if (!storeId) {
+    toast('当前商品暂无店铺入口')
+    return
+  }
+  uni.navigateTo({
+    url: `/pages/store/index?id=${encodeURIComponent(storeId)}`,
+    fail: () => toast('店铺首页暂不可用'),
+  })
 }
 
 async function openSupport() {

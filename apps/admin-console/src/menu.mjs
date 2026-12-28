@@ -23,7 +23,9 @@ export const menus = [
       {
         "key": "users-4",
         "label": "客服工单"
-      }
+      },
+      {"key":"member-gift","label":"会员大礼包"},
+      {"key":"identity-review","label":"实名认证审核"}
     ]
   },
   {
@@ -104,6 +106,7 @@ export const menus = [
         "key": "products-8",
         "label": "商品分类"
       },{"key":"products-brand","label":"品牌管理"},
+      {"key":"gifts","label":"礼包专区"},
       {
         "key": "products-2",
         "label": "分类库存"
@@ -160,6 +163,7 @@ export const menus = [
         "key": "contribution-1",
         "label": "账户列表"
       },
+      
       {
         "key": "contribution-2",
         "label": "流水记录"
@@ -167,7 +171,8 @@ export const menus = [
       {
         "key": "contribution-3",
         "label": "规则配置"
-      }
+      },
+      {"key":"gift-settlement","label":"礼包结算规则"}
     ]
   },
   {
@@ -199,6 +204,10 @@ export const menus = [
       {
         "key": "tasks-2",
         "label": "待验证任务记录"
+      },
+      {
+        "key": "tasks-3",
+        "label": "每日签到"
       }
     ]
   },
@@ -240,7 +249,7 @@ export const menus = [
   },
   {
     "key": "video",
-    "label": "短视频带货",
+    "label": "短视频管理",
     "children": [
       {
         "key": "video-1",
@@ -261,6 +270,18 @@ export const menus = [
       {
         "key": "video-5",
         "label": "关联商品"
+      },
+      {
+        "key": "video-6",
+        "label": "视频分类"
+      },
+      {
+        "key": "video-7",
+        "label": "视频推荐"
+      },
+      {
+        "key": "video-8",
+        "label": "激励视频管理"
       }
     ]
   },

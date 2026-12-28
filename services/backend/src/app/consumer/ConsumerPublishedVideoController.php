@@ -32,6 +32,7 @@ final class ConsumerPublishedVideoController
             if (!$host||!$name||!$user||$password===false) throw new \RuntimeException('Database unavailable');
             $db=new PDO("mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4",$user,$password,[
                 PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_TIMEOUT=>3]);
+            $db->exec("SET time_zone='+00:00'");
             $db->beginTransaction();
             $data=ConsumerVideoRead::read($db,$action,$query);
             $db->commit();

@@ -17,10 +17,24 @@
       />
       <template v-else-if="item">
         <view class="b16d-card">
-          <view class="b16d-media">
-            <image class="b16d-media-icon" :src="icon('document')" mode="aspectFit" aria-hidden="true" />
+          <view class="b16d-media" :class="{ 'has-cover': !!item.cover_src }">
+            <image
+              v-if="item.cover_src"
+              class="b16d-cover"
+              :src="item.cover_src"
+              mode="aspectFill"
+            />
+            <image v-else class="b16d-media-icon" :src="icon('document')" mode="aspectFit" aria-hidden="true" />
           </view>
           <text class="b16d-title">{{ item.title_display || item.title || '服务名称：暂未提供' }}</text>
+          <HomeButton
+            v-if="item.store_id"
+            class="b16d-store"
+            @click="openStore(item.store_id)"
+          >
+            {{ item.store_name || item.merchant_name || '查看商家' }}
+          </HomeButton>
+          <text v-else-if="item.store_name || item.merchant_name" class="b16d-text">{{ item.store_name || item.merchant_name }}</text>
           <text class="b16d-text">{{ item.intro_note }}</text>
         </view>
         <view class="b16d-card">
@@ -59,8 +73,9 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
-import { assetUrl } from '../utils/assets.js'
+import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { customerFacingDescription } from '../utils/display-labels.js'
+import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../utils/consumer-login.js'
 
 const serviceId = ref('')
 const bootLoading = ref(true)
@@ -87,6 +102,16 @@ function icon(name) {
   return assetUrl(`static/local-service/${String(name || 'back').replace(/[^a-z0-9_-]/gi, '') || 'back'}.svg`)
 }
 
+function serviceCoverSrc(data) {
+  const url = data?.cover_url || ''
+  if (url) return catalogMediaUrl(url)
+  const key = String(data?.cover_object_key || '')
+  if (/^\/?static\/(?:home|local-life)\/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$/.test(key)) {
+    return catalogMediaUrl(key.startsWith('/') ? key : `/${key}`)
+  }
+  return ''
+}
+
 function mapFormalService(data) {
   if (!data || typeof data !== 'object') return null
   if (data.query_ok === true && data.item) return data
@@ -100,13 +125,17 @@ function mapFormalService(data) {
       title: data.title,
       title_display: data.title,
       intro_note: customerFacingDescription(data.description) || '本地生活服务',
+      cover_src: serviceCoverSrc(data),
+      store_id: data.store_id || '',
+      store_name: data.store_name || '',
+      merchant_name: data.merchant_name || '',
       price_display: data.price_display ? `¥${data.price_display}` : '',
       price_note: data.action?.available
-        ? (data.action?.trade_mode === 'book' ? '可提交预约' : '可购买或下单')
+        ? (data.action?.trade_mode === 'book' ? '可提交预约意向，不会扣款。' : '可登记购买意向，不会直接扣款。')
         : (data.action?.blocked_reason || '当前仅可浏览'),
       conditions: [
         data.has_coordinates ? '' : '暂不显示距离',
-        data.action?.available ? '可按页面提示操作' : (data.action?.blocked_reason || ''),
+        data.action?.available ? '提交后仅登记意向，待后续确认' : (data.action?.blocked_reason || ''),
       ].filter(Boolean),
       purchase_enabled: !!data.action?.available,
       purchase_label: data.action?.label || '服务暂未开放',
@@ -148,16 +177,32 @@ async function onPurchase() {
     showConsumerToast({ title: item.value?.purchase_blocked_reason || '服务暂未开放', icon: 'none' })
     return
   }
+  if (needsConsumerLogin()) {
+    goConsumerLogin()
+    return
+  }
   purchasing.value = true
   try {
     const key = `ll_book_${serviceId.value}_${Date.now().toString(36)}`
     const data = await consumerApi.localLife.book(serviceId.value, { idempotency_key: key })
     showConsumerToast({ title: data?.note || '已登记', icon: 'none' })
   } catch (err) {
+    if (isConsumerUnauthenticated(err)) {
+      goConsumerLogin()
+      return
+    }
     showConsumerToast({ title: err?.message || '操作失败', icon: 'none' })
   } finally {
     purchasing.value = false
   }
+}
+
+function openStore(storeId) {
+  if (!storeId) return
+  uni.navigateTo({
+    url: `/pages/store/index?id=${encodeURIComponent(storeId)}`,
+    fail: () => showConsumerToast({ title: '暂时无法打开店铺', icon: 'none' }),
+  })
 }
 
 function goBack() {

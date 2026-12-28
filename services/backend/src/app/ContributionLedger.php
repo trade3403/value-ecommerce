@@ -20,16 +20,40 @@ final class ContributionLedger
     }
     public static function post(PDO $db,string $ownerType,int $ownerId,int $actor,string $eventKey,int $delta): array
     {
-        if ($db->inTransaction()) throw new \LogicException('Ledger owns its transaction');
+        if ($db->inTransaction()) {
+            throw new \LogicException('Ledger owns its transaction');
+        }
+
+        $db->beginTransaction();
+
+        try {
+            $result=self::postWithinTransaction(
+                $db,$ownerType,$ownerId,$actor,$eventKey,$delta
+            );
+
+            $db->commit();
+
+            return $result;
+
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    // Trusted internal caller owns commit and rollback.
+    public static function postWithinTransaction(PDO $db,string $ownerType,int $ownerId,int $actor,string $eventKey,int $delta): array
+    {
+        if (!$db->inTransaction()) throw new \LogicException('Transaction required');
         if (!in_array($ownerType,['user','merchant'],true)||min($ownerId,$actor)<1||
             !preg_match('/^[a-z0-9_-]{1,80}$/D',$eventKey)||$delta===0||
             $delta>self::MAX_UNITS||$delta< -self::MAX_UNITS) throw new DomainException('INVALID_ENTRY');
         $ownerField=$ownerType==='user'?'user_id':'merchant_id';
         $otherField=$ownerType==='user'?'merchant_id':'user_id';
         $ownerTable=$ownerType==='user'?'users':'merchants';
-        $db->beginTransaction();
-        try {
-            $a=self::q($db,"SELECT id,user_id,merchant_id,balance_units,revision FROM contribution_accounts WHERE $ownerField=? FOR UPDATE",[$ownerId])->fetch(PDO::FETCH_ASSOC);
+        $a=self::q($db,"SELECT id,user_id,merchant_id,balance_units,revision FROM contribution_accounts WHERE $ownerField=? FOR UPDATE",[$ownerId])->fetch(PDO::FETCH_ASSOC);
             if (!$a) throw new DomainException('ACCOUNT_NOT_FOUND');
             if ($a[$otherField]!==null) throw new DomainException('INVALID_ACCOUNT_OWNER');
             if (!self::q($db,"SELECT id FROM $ownerTable WHERE id=? AND status=1",[$ownerId])->fetchColumn()||
@@ -40,7 +64,6 @@ final class ContributionLedger
             if ($prior) {
                 if ((int)$prior['delta_units']!==$delta||(int)$prior['actor_user_id']!==$actor)
                     throw new DomainException('IDEMPOTENCY_CONFLICT');
-                $db->commit();
                 return self::result($prior,true);
             }
             $before=(int)$a['balance_units'];$revision=(int)$a['revision'];
@@ -57,12 +80,7 @@ final class ContributionLedger
             $revision++;
             self::q($db,'UPDATE contribution_accounts SET balance_units=?,revision=? WHERE id=?',[$after,$revision,$account]);
             self::q($db,'INSERT INTO contribution_entries(account_id,revision,event_key,actor_user_id,delta_units,before_units,after_units) VALUES (?,?,?,?,?,?,?)',[$account,$revision,$eventKey,$actor,$delta,$before,$after]);
-            $db->commit();
             return self::result(['revision'=>$revision,'delta_units'=>$delta,'before_units'=>$before,'after_units'=>$after],false);
-        } catch (\Throwable $e) {
-            if ($db->inTransaction()) $db->rollBack();
-            throw $e;
-        }
     }
     private static function result(array $row,bool $replayed): array
     {

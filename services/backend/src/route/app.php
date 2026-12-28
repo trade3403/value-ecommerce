@@ -26,6 +26,8 @@ Route::get('api/v1/admin/products/detail', function (\think\Request $request) { 
 Route::get('api/v1/admin/products/status', function (\think\Request $request) { return \app\AuthApi::inspectCatalogProductStatus($request); });
 Route::post('api/v1/admin/products/status', function (\think\Request $request) { return \app\AuthApi::transitionCatalogProductStatus($request); });
 Route::get('api/v1/merchant/stores', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-stores'); });
+Route::get('api/v1/merchant/shop-profile', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-stores',true); });
+
 Route::get('api/v1/merchant/products', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-products'); });
 Route::get('api/v1/admin/orders', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-orders'); });
 Route::get('api/v1/merchant/orders', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-orders'); });
@@ -59,12 +61,40 @@ Route::get('api/v1/admin/concession-rates', function (\think\Request $request) {
 Route::post('api/v1/admin/concession-rates/save', function (\think\Request $request) { return \app\AuthApi::engagementConfigSave($request,'admin-concession'); });
 Route::get('api/v1/merchant/concession-rate', function (\think\Request $request) { return \app\AuthApi::engagementConfigRead($request,'merchant-concession'); });
 Route::post('api/v1/merchant/concession-rate/save', function (\think\Request $request) { return \app\AuthApi::engagementConfigSave($request,'merchant-concession'); });
+
+Route::get('api/v1/admin/daily-signin', function (\think\Request $request) {
+    return \app\AuthApi::dailySigninAdmin($request,'config');
+});
+Route::post('api/v1/admin/daily-signin/save', function (\think\Request $request) {
+    return \app\AuthApi::dailySigninAdmin($request,'save');
+});
+Route::get('api/v1/admin/daily-signin/records', function (\think\Request $request) {
+    return \app\AuthApi::dailySigninAdmin($request,'records');
+});
+
 Route::get('api/v1/admin/task-rewards', function (\think\Request $request) { return \app\AuthApi::engagementConfigRead($request,'admin-tasks'); });
 Route::post('api/v1/admin/task-rewards/save', function (\think\Request $request) { return \app\AuthApi::engagementConfigSave($request,'admin-tasks'); });
 Route::get('api/v1/admin/reward-video-rule', function (\think\Request $request) { return \app\AuthApi::engagementConfigRead($request,'admin-reward-video'); });
 Route::post('api/v1/admin/reward-video-rule/save', function (\think\Request $request) { return \app\AuthApi::engagementConfigSave($request,'admin-reward-video'); });
+
+Route::get('api/v1/admin/reward-campaign-policy', function (\think\Request $request) { return \app\AuthApi::rewardCampaignPolicyAction($request,'read'); });
+Route::post('api/v1/admin/reward-campaign-policy/save', function (\think\Request $request) { return \app\AuthApi::rewardCampaignPolicyAction($request,'save'); });
+require_once dirname(__DIR__) . '/app/GiftAdminController.php';
 Route::get('api/v1/admin/gift-packages', function (\think\Request $request) { return \app\AuthApi::engagementConfigRead($request,'admin-gifts'); });
 Route::post('api/v1/admin/gift-packages/save', function (\think\Request $request) { return \app\AuthApi::engagementConfigSave($request,'admin-gifts'); });
+Route::post('api/v1/admin/gift-packages/images/upload', function (\think\Request $request) { return \app\GiftAdminController::upload($request); });
+Route::get('api/v1/admin/gift-packages/images/content', function (\think\Request $request) { return \app\GiftAdminController::image($request); });
+require_once dirname(__DIR__) . '/app/GiftZoneAdminController.php';
+Route::get('api/v1/admin/gift-zone/products', function (\think\Request $request) { return \app\GiftZoneAdminController::list($request); });
+Route::get('api/v1/admin/gift-zone/products/detail', function (\think\Request $request) { return \app\GiftZoneAdminController::detail($request); });
+Route::get('api/v1/admin/gift-zone/catalog', function (\think\Request $request) { return \app\GiftZoneAdminController::catalog($request); });
+Route::post('api/v1/admin/gift-zone/products/save', function (\think\Request $request) { return \app\GiftZoneAdminController::save($request); });
+Route::get('api/v1/admin/gift-zone/reward', function (\think\Request $request) { return \app\GiftZoneAdminController::rewardRead($request); });
+Route::post('api/v1/admin/gift-zone/reward/save', function (\think\Request $request) { return \app\GiftZoneAdminController::rewardSave($request); });
+Route::get('api/v1/admin/member-gift/config', function (\think\Request $request) { return \app\GiftZoneAdminController::memberConfigRead($request); });
+Route::post('api/v1/admin/member-gift/config/save', function (\think\Request $request) { return \app\GiftZoneAdminController::memberConfigSave($request); });
+Route::get('api/v1/admin/identity-verifications', function (\think\Request $request) { return \app\GiftZoneAdminController::identityList($request); });
+Route::post('api/v1/admin/identity-verifications/review', function (\think\Request $request) { return \app\GiftZoneAdminController::identityReview($request); });
 Route::get('api/v1/admin/payment-channel', function (\think\Request $request) { return \app\AuthApi::paymentChannelRead($request); });
 Route::post('api/v1/admin/payment-channel/save', function (\think\Request $request) { return \app\AuthApi::paymentChannelSave($request); });
 Route::get('api/v1/admin/settlement-config', function (\think\Request $request) { return \app\AuthApi::settlementConfigRead($request); });
@@ -75,11 +105,13 @@ Route::post('api/v1/admin/settlement-statements/generate', function (\think\Requ
 Route::post('api/v1/admin/settlement-statements/confirm', function (\think\Request $request) { return \app\AuthApi::settlementConfirm($request); });
 Route::get('api/v1/admin/local-life-config', function (\think\Request $request) { return \app\AuthApi::localLifeConfigRead($request); });
 Route::post('api/v1/admin/local-life-config/save', function (\think\Request $request) { return \app\AuthApi::localLifeConfigSave($request); });
+Route::get('api/v1/admin/local-life-intents', function (\think\Request $request) { return \app\AuthApi::localLifeIntentList($request); });
 Route::get('api/v1/admin/local-life-catalog', function (\think\Request $request) { return \app\AuthApi::localLifeCatalogList($request); });
 Route::post('api/v1/admin/local-life-catalog/category/save', function (\think\Request $request) { return \app\AuthApi::localLifeCategorySave($request); });
 Route::post('api/v1/admin/local-life-catalog/service/save', function (\think\Request $request) { return \app\AuthApi::localLifeServiceSave($request); });
 Route::get('api/v1/admin/food-config', function (\think\Request $request) { return \app\AuthApi::foodConfigRead($request); });
 Route::post('api/v1/admin/food-config/save', function (\think\Request $request) { return \app\AuthApi::foodConfigSave($request); });
+Route::get('api/v1/admin/food-intents', function (\think\Request $request) { return \app\AuthApi::foodIntentList($request); });
 Route::get('api/v1/admin/food-catalog', function (\think\Request $request) { return \app\AuthApi::foodCatalogList($request); });
 Route::post('api/v1/admin/food-catalog/brand/save', function (\think\Request $request) { return \app\AuthApi::foodBrandSave($request); });
 Route::post('api/v1/admin/food-catalog/menu/save', function (\think\Request $request) { return \app\AuthApi::foodMenuSave($request); });
@@ -111,6 +143,27 @@ Route::get('api/v1/admin/ad-view-reports', function (\think\Request $request) { 
 Route::get('api/v1/merchant/ad-content', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-ad-content'); });
 Route::get('api/v1/merchant/ad-view-reports', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-ad-view-reports'); });
 Route::get('api/v1/admin/video-playback/content', function (\think\Request $request) { return \app\AuthApi::previewVideo($request); });
+
+// VE_VIDEO_CATEGORY_MANAGEMENT
+Route::get('api/v1/admin/video-categories', function (\think\Request $request) {
+    return \app\AuthApi::videoCategoryManagement($request,'admin-list');
+});
+Route::post('api/v1/admin/video-categories/save', function (\think\Request $request) {
+    return \app\AuthApi::videoCategoryManagement($request,'save');
+});
+Route::post('api/v1/admin/video-categories/delete', function (\think\Request $request) {
+    return \app\AuthApi::videoCategoryManagement($request,'delete');
+});
+Route::get('api/v1/admin/video-recommendation', function (\think\Request $request) {
+    return \app\AuthApi::videoCategoryManagement($request,'recommendation-list');
+});
+Route::post('api/v1/admin/video-recommendation/save', function (\think\Request $request) {
+    return \app\AuthApi::videoCategoryManagement($request,'recommend');
+});
+Route::get('api/v1/merchant/video-categories', function (\think\Request $request) {
+    return \app\AuthApi::videoCategoryManagement($request,'merchant-list');
+});
+
 Route::get('api/v1/admin/video-content', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-video-content'); });
 Route::get('api/v1/admin/video-versions', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-video-versions'); });
 Route::get('api/v1/admin/video-products', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-video-products'); });
@@ -122,6 +175,34 @@ Route::post('api/v1/admin/product-reviews/decide', function (\think\Request $req
 Route::get('api/v1/admin/video-lifecycle', function (\think\Request $request) { return \app\AuthApi::videoLifecycleRead($request, 'admin'); });
 Route::get('api/v1/admin/video-review-preview', function (\think\Request $request) { return \app\AuthApi::videoReviewPreview($request); });
 Route::get('api/v1/merchant/video-lifecycle', function (\think\Request $request) { return \app\AuthApi::videoLifecycleRead($request, 'merchant'); });
+
+Route::get('api/v1/merchant/reward-campaign-policy', function (\think\Request $request) { return \app\AuthApi::merchantRewardCampaignAction($request,'policy'); });
+Route::get('api/v1/merchant/reward-campaign', function (\think\Request $request) { return \app\AuthApi::merchantRewardCampaignAction($request,'read'); });
+Route::post('api/v1/merchant/reward-campaign/save', function (\think\Request $request) { return \app\AuthApi::merchantRewardCampaignAction($request,'save'); });
+
+Route::post('api/v1/merchant/reward-campaign-reviews/submit', function (\think\Request $request) { return \app\AuthApi::rewardCampaignReviewAction($request,'submit'); });
+Route::get('api/v1/admin/reward-campaign-reviews', function (\think\Request $request) { return \app\AuthApi::rewardCampaignReviewAction($request,'list'); });
+Route::post('api/v1/admin/reward-campaign-reviews/decide', function (\think\Request $request) { return \app\AuthApi::rewardCampaignReviewAction($request,'decide'); });
+require_once dirname(__DIR__) . '/app/RewardCampaignOpsApi.php';
+Route::get('api/v1/admin/reward-campaign-funding/accounts', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','accounts'); });
+Route::get('api/v1/admin/reward-campaign-funding/entries', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','entries'); });
+Route::get('api/v1/admin/reward-campaign-funding/credits', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','credits'); });
+Route::get('api/v1/admin/reward-campaign-funding/holds', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','holds'); });
+Route::post('api/v1/admin/reward-campaign-funding/credit-apply', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','credit-apply'); });
+Route::post('api/v1/admin/reward-campaign-funding/credit-decide', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','credit-decide'); });
+Route::post('api/v1/admin/reward-campaign-funding/credit-post', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','credit-post'); });
+Route::get('api/v1/admin/reward-campaign-funding/reconcile', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','reconcile'); });
+Route::get('api/v1/admin/reward-campaign-stats', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','stats'); });
+Route::get('api/v1/admin/reward-campaign-exceptions', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','exceptions'); });
+Route::post('api/v1/admin/reward-campaign-cleanup', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','cleanup'); });
+Route::post('api/v1/admin/reward-campaign-lifecycle', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'admin','lifecycle'); });
+Route::get('api/v1/merchant/reward-campaign-funding/accounts', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','accounts'); });
+Route::get('api/v1/merchant/reward-campaign-funding/entries', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','entries'); });
+Route::get('api/v1/merchant/reward-campaign-funding/credits', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','credits'); });
+Route::get('api/v1/merchant/reward-campaign-funding/holds', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','holds'); });
+Route::post('api/v1/merchant/reward-campaign-funding/credit-apply', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','credit-apply'); });
+Route::get('api/v1/merchant/reward-campaign-stats', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','stats'); });
+Route::post('api/v1/merchant/reward-campaign-lifecycle', function (\think\Request $request) { return \app\RewardCampaignOpsApi::handle($request,'merchant','lifecycle'); });
 Route::get('api/v1/merchant/video-statistics', function (\think\Request $request) { return \app\AuthApi::videoStatistics($request); });
 Route::post('api/v1/merchant/video-drafts/create', function (\think\Request $request) { return \app\AuthApi::createVideoDraft($request); });
 Route::post('api/v1/merchant/video-drafts/metadata', function (\think\Request $request) { return \app\AuthApi::saveVideoDraftMetadata($request); });
@@ -294,3 +375,6 @@ Route::get('api/v1/public/catalog/merchants', function (\think\Request $request)
 Route::get('api/v1/public/catalog/merchants/detail', function (\think\Request $request) { return \app\AuthApi::publicCatalog($request,'merchant-detail'); });
 Route::get('api/v1/public/catalog/stores', function (\think\Request $request) { return \app\AuthApi::publicCatalog($request,'stores'); });
 Route::get('api/v1/public/catalog/stores/detail', function (\think\Request $request) { return \app\AuthApi::publicCatalog($request,'store-detail'); });
+
+Route::post('api/v1/admin/gift-zone/products/create', function (\think\Request $request) { return \app\GiftZoneAdminController::createPlatformGift($request); });
+Route::get('api/v1/admin/gift-zone/create-options', function (\think\Request $request) { return \app\GiftZoneAdminController::createOptions($request); });

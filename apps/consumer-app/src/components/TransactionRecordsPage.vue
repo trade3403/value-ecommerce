@@ -52,7 +52,7 @@
               </view>
               <view class="txr-amount-row">
                 <text class="txr-amount">{{ item.amount_display }}</text>
-                <text class="txr-date">{{ item.created_at_label }}</text>
+                <text class="txr-date">{{ formatDisplayTime(item.created_at || item.created_at_label, '') }}</text>
               </view>
               <text v-if="!item.success_confirmed && item.status === 'pending'" class="txr-hint">未确认成功，不显示支付成功</text>
             </HomeButton>
@@ -86,6 +86,7 @@ import AppPagination from './AppPagination.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 const DEFAULT_FILTERS = [
   { id: 'all', label: '全部' },

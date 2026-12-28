@@ -1,9 +1,20 @@
 # 数据库设计 V0.1（草案）
 
+## 2026-12-28 礼包专区与会员大礼包基础表（未提交）
+已执行加法迁移 `074_gift_zone_commerce.sql`。`gift_zone_products` 把现有 `products` 关联到礼包专区；`gift_pack_items` 记录礼包包含的 SKU 和数量。`gift_zone_reward_config` 与 `member_gift_configs` 只保存待确认门禁，`grant_enabled` 保持 0。`identity_verifications` 只存状态，不存身份证号。`invite_codes` 与 `referral_bindings` 记录邀请关系。`gift_packages` / `gift_claims` 继续保留历史记录。`referral_binding_requests` 未改。
+
+## 2026-12-28 礼包专区方向纠正（未提交）
+现有 `gift_packages` / `gift_claims` 以及 `073_gift_claim_snapshot.sql` 的标题、奖励类型快照继续保留，用于历史记录、鉴权、幂等和分页，不删除领取行，不回滚已入账流水。欢迎礼包、迎新数字礼包、消费券礼包已改为 `archived`。免费数字领取规则已废弃，未确认前不得把 `gift_packages` 再发布为免费领取奖励。
+
+消费型礼包应复用已有 `products`、`product_skus`、`orders`、`order_items` 和支付意向表；当前礼包行的 `product_sku_id` 均为空，也没有礼包专区贡献值比例配置表。普通会员大礼包不是免费领取模型：任意消费可观察订单，但实名认证字段和已确认邀请消费关系尚未建表，`referral_binding_requests` 只是草稿申请。本轮不新建礼包奖励表，不推定新奖励数量或比例。
+
+## 2026-12-26 激励广告第三轮迁移
+预览库已执行 069：`start_request_key` 改为 VARCHAR(80)，并增加心跳幂等字段 `last_request_state`。068 保持不变。详见 reward-video/REWARD_CAMPAIGN_DELIVERY.md。
+
 ## 2026-12-14 当前交付基准
 按 [V1.1交付路线](RELEASE_ROADMAP_V1.1.md) 优先核对正式商品/库存、订单、支付退款幂等、商家结算、独立权益账本与迁移兼容。先复用已验结构，缺口再迁移；不推定业务公式，不执行生产DDL。
 
-目标：MySQL 5.7，InnoDB，utf8mb4，UTC 时间，版本化迁移。初始 SQL： [001_identity_tenant.sql](../../services/backend/database/migrations/001_identity_tenant.sql)。尚不是生产结构。
+目标：MySQL 5.7，InnoDB，utf8mb4，UTC 时间存储，界面按北京时间展示，版本化迁移。初始 SQL： [001_identity_tenant.sql](../../services/backend/database/migrations/001_identity_tenant.sql)。尚不是生产结构。
 
 ## ER 与数据字典（首批）
 ```mermaid

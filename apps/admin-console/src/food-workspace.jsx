@@ -1,3 +1,4 @@
+import {IntentHistory} from './intent-history.jsx';
 import {businessDialog} from "./business-dialog.mjs";
 import React,{useEffect,useState,useRef} from 'react';
 import {Alert,Button,Card,Input,Select,Space,Spin,Switch,Table,Tag} from 'antd';
@@ -16,25 +17,14 @@ function validPrice(value){
 }
 
 export function FoodWorkspace({token,onExpired,onDirty}){
-const v3SubmitLock=useRef(false);
-const v3ValidPrice=function validPrice(value){
-    const text=String(value).trim();
-
-    return /^\d+(?:\.\d{1,2})?$/.test(text)
-        &&Number.isFinite(Number(text))
-        &&Number.isSafeInteger(
-            Math.round(Number(text)*100)
-        );
-};
-
- const actionLock=useRef(false);
+const actionLock=useRef(false);
  const [cfg,setCfg]=useState(null),[brands,setBrands]=useState([]),[menu,setMenu]=useState([]);
  const [error,setError]=useState(''),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
  const [enabled,setEnabled]=useState(true),[trade,setTrade]=useState('order');
- const [title,setTitle]=useState(''),[desc,setDesc]=useState(''),[cat,setCat]=useState('burger');
+ const [title,setTitle]=useState(''),[desc,setDesc]=useState(''),[cat,setCat]=useState('burger'),[cover,setCover]=useState('');
  const [brandPublic,setBrandPublic]=useState(''),[itemTitle,setItemTitle]=useState(''),[price,setPrice]=useState('');
  const dirty=!!cfg&&(enabled!==!!cfg.enabled||trade!==cfg.trade_mode);
- const draftDirty=Boolean(title||desc||itemTitle||price||cat!=='burger');
+ const draftDirty=Boolean(title||desc||cover||itemTitle||price||cat!=='burger');
  useEffect(()=>{
    onDirty?.(dirty||draftDirty||busy);
  },[dirty,draftDirty,busy,onDirty]);
@@ -57,20 +47,14 @@ const v3ValidPrice=function validPrice(value){
  async function saveConfig(){
 
 if(actionLock.current||busy||loading||!cfg)return;
-if(!(await businessDialog.confirm('确认保存当前交易配置？')))return;
 actionLock.current=true;
-  
-if(v3SubmitLock.current||busy||loading||!cfg)return;
-
-if(!(await businessDialog.confirm('确认保存当前交易配置？')))return;
-
-v3SubmitLock.current=true;
 setBusy(true);setError('');setSaved('');
   try{
+   if(!(await businessDialog.confirm('确认保存当前交易配置？')))return;
    const d=await api('admin/food-config/save',{token,body:{enabled,trade_mode:trade}});
    setCfg(d);setEnabled(!!d.enabled);setTrade(d.trade_mode);setSaved('已保存大牌点餐配置');
   }catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
-  finally{actionLock.current=false;v3SubmitLock.current=false;setBusy(false);}
+  finally{actionLock.current=false;setBusy(false);}
  }
  async function saveBrand(){
 
@@ -79,25 +63,17 @@ if(!title.trim()){
     setError('请填写品牌名称');
     return;
 }
-if(!(await businessDialog.confirm('确认发布该品牌？')))return;
 actionLock.current=true;
-  
-if(v3SubmitLock.current||busy||loading||!cfg)return;
-
-if(!title.trim()){
-    setError('请填写品牌名称');
-    return;
-}
-if(!(await businessDialog.confirm('确认发布该品牌？')))return;
-
-v3SubmitLock.current=true;
 setBusy(true);setError('');setSaved('');
   try{
-   const d=await api('admin/food-catalog/brand/save',{token,body:{title,description:desc,category_code:cat}});
-   setBrands(d.brands||[]);setMenu(d.menu_items||[]);setSaved('已发布品牌 '+title);setTitle('');setDesc('');setCat('burger');setCat('burger');
+   if(!(await businessDialog.confirm('确认发布该品牌？')))return;
+   const body={title,description:desc,category_code:cat};
+   if(cover.trim())body.cover_object_key=cover.trim();
+   const d=await api('admin/food-catalog/brand/save',{token,body});
+   setBrands(d.brands||[]);setMenu(d.menu_items||[]);setSaved('已发布品牌 '+title);setTitle('');setDesc('');setCover('');setCat('burger');
    if((d.brands||[])[0])setBrandPublic(d.brands[0].public_id);
   }catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
-  finally{actionLock.current=false;v3SubmitLock.current=false;setBusy(false);}
+  finally{actionLock.current=false;setBusy(false);}
  }
  async function saveItem(){
 
@@ -112,30 +88,14 @@ if(!validPrice(price)){
     setError('请输入有效的非负价格，最多两位小数');
     return;
 }
-if(!(await businessDialog.confirm('确认发布该菜品？')))return;
 actionLock.current=true;
-  
-if(v3SubmitLock.current||busy||loading||!cfg)return;
-
-if(!itemTitle.trim()||!brands.some(
-    b=>b.public_id===brandPublic
-)){
-    setError('请选择已登记品牌并填写菜品名称');
-    return;
-}
-if(!v3ValidPrice(price)){
-    setError('请输入有效的非负价格，最多两位小数');
-    return;
-}
-if(!(await businessDialog.confirm('确认发布该菜品？')))return;
-
-v3SubmitLock.current=true;
 setBusy(true);setError('');setSaved('');
   try{
+   if(!(await businessDialog.confirm('确认发布该菜品？')))return;
    const d=await api('admin/food-catalog/menu/save',{token,body:{brand_public_id:brandPublic,title:itemTitle,price_cents:String(Math.round(Number(price)*100))}});
    setBrands(d.brands||[]);setMenu(d.menu_items||[]);setSaved('已发布菜品 '+itemTitle);setItemTitle('');setPrice('');
   }catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
-  finally{actionLock.current=false;v3SubmitLock.current=false;setBusy(false);}
+  finally{actionLock.current=false;setBusy(false);}
  }
  return <Space className="v3-local-business" direction="vertical" size={16} style={{width:'100%'}}>
   <Card title="大牌点餐配置">
@@ -159,7 +119,9 @@ setBusy(true);setError('');setSaved('');
    <label htmlFor="food-title">品牌名称</label>
    <Input disabled={busy||loading||!cfg} id="food-title" aria-label="品牌名称" value={title} onChange={e=>setTitle(e.target.value)} style={{maxWidth:320,display:'block',margin:'8px 0 12px'}}/>
    <label htmlFor="food-desc">介绍</label>
-   <Input disabled={busy||loading||!cfg} id="food-desc" aria-label="品牌介绍" value={desc} onChange={e=>setDesc(e.target.value)} style={{maxWidth:420,display:'block',margin:'8px 0 16px'}}/>
+   <Input disabled={busy||loading||!cfg} id="food-desc" aria-label="品牌介绍" value={desc} onChange={e=>setDesc(e.target.value)} style={{maxWidth:420,display:'block',margin:'8px 0 12px'}}/>
+   <label htmlFor="food-cover">封面路径（可选）</label>
+   <Input disabled={busy||loading||!cfg} id="food-cover" aria-label="品牌封面路径" value={cover} onChange={e=>setCover(e.target.value)} placeholder="static/home/food.webp" style={{maxWidth:420,display:'block',margin:'8px 0 16px'}}/>
    <Button type="primary" aria-label="发布点餐品牌" loading={busy} disabled={loading||!cfg} onClick={saveBrand}>发布品牌</Button>
   </Card>
   <Card title="发布菜品">
@@ -180,7 +142,7 @@ setBusy(true);setError('');setSaved('');
           showQuickJumper:true,
           showTotal:n=>'当前已读取 '+n+' 条'
         }} dataSource={brands} locale={{emptyText:'暂无品牌'}} columns={[
-    {title:'名称',dataIndex:'title'},{title:'分类',dataIndex:'category_code',render:v=>mappedLabel(v,'其他分类')},{title:'编号',dataIndex:'public_id'},{title:'状态',dataIndex:'state',render:v=>mappedLabel(v,'其他状态')}
+    {title:'名称',dataIndex:'title'},{title:'分类',dataIndex:'category_code',render:v=>mappedLabel(v,'其他分类')},{title:'封面',dataIndex:'cover_object_key',render:v=>v||'—'},{title:'编号',dataIndex:'public_id'},{title:'状态',dataIndex:'state',render:v=>mappedLabel(v,'其他状态')}
    ]}/>
   </Card>
   <Card title="已发布菜品" extra={<Tag>共 {menu.length} 条</Tag>}>
@@ -191,8 +153,12 @@ setBusy(true);setError('');setSaved('');
           showQuickJumper:true,
           showTotal:n=>'当前已读取 '+n+' 条'
         }} dataSource={menu} locale={{emptyText:'暂无菜品'}} columns={[
-    {title:'品牌',dataIndex:'brand_title'},{title:'菜品',dataIndex:'title'},{title:'价格分',dataIndex:'price_cents'},{title:'状态',dataIndex:'state',render:v=>mappedLabel(v,'其他状态')}
+    {title:'品牌',dataIndex:'brand_title'},{title:'菜品',dataIndex:'title'},{title:'价格（元）',dataIndex:'price_cents',render:v=>{
+      const cents=Number(v);
+      return Number.isFinite(cents)?(cents/100).toFixed(2):'—';
+    }},{title:'状态',dataIndex:'state',render:v=>mappedLabel(v,'其他状态')}
    ]}/>
   </Card>
+  <IntentHistory kind="food" token={token} onExpired={onExpired}/>
  </Space>;
 }

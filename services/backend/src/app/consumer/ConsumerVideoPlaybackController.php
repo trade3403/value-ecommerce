@@ -61,6 +61,7 @@ final class ConsumerVideoPlaybackController
                     \PDO::ATTR_TIMEOUT => 3,
                 ]
             );
+            $db->exec("SET time_zone='+00:00'");
             
             $data = VideoPlaybackService::resolve($db, $videoId);
 
@@ -165,6 +166,7 @@ final class ConsumerVideoPlaybackController
                     \PDO::ATTR_TIMEOUT => 3,
                 ]
             );
+            $db->exec("SET time_zone='+00:00'");
             
             
 
@@ -373,6 +375,7 @@ final class ConsumerVideoPlaybackController
                     \PDO::ATTR_TIMEOUT => 3,
                 ]
             );
+            $db->exec("SET time_zone='+00:00'");
             
             
 

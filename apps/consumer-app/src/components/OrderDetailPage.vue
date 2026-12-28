@@ -148,6 +148,17 @@
               <view class="od-goods-info">
                 <text class="od-goods-title">{{ item.name || item.sku_name_snapshot }}</text>
                 <text class="od-goods-spec">{{ item.spec_label || '规格待确认' }}</text>
+                <view v-if="item.gift_snapshot"
+                  class="od-gift-snapshot">
+                  <text class="od-gift-title">下单时礼包内容</text>
+                  <text
+                    v-for="part in item.gift_snapshot.items"
+                    :key="part.sku_id"
+                    class="od-gift-part"
+                  >{{ part.product_name }} {{ part.spec_label || '' }} ×{{ part.total_quantity }}</text>
+                  <text v-if="!item.gift_snapshot.items.length"
+                    class="od-gift-part">无独立组合商品清单</text>
+                </view>
                 <view class="od-goods-bottom">
                   <text class="od-goods-price">{{ item.display_price || formatPrice(item.unit_price) }}</text>
                   <text class="od-goods-qty">×{{ item.quantity || 1 }}</text>
@@ -442,6 +453,8 @@ function normalizeItem(row) {
     spec_label: row.spec_label == null ? '' : String(row.spec_label),
     cover_url: row.cover_url == null ? '' : String(row.cover_url),
     display_price: row.display_price == null ? '' : String(row.display_price),
+    gift_snapshot: Array.isArray(row.gift_snapshot?.items)
+      ? row.gift_snapshot : null,
   }
 }
 

@@ -43,7 +43,30 @@ function VideoList({route,token,onExpired,onOpen,onPage}){
   {title:'内容编号',dataIndex:'content_key'},
   {title:'版本',dataIndex:'version_key'},
   {title:'标题',dataIndex:'title'},
+  {title:'视频用途',dataIndex:'video_purpose',
+    render:v=><Tag color={v==='reward'?'orange':'default'}>
+      {v==='reward'?'激励视频':v==='ordinary'?'普通短视频':'未知'}
+    </Tag>},
+
+   {title:'所属分类',dataIndex:'category_name',
+    render:value=>value||'未分类'},
+   {title:'推荐状态',dataIndex:'is_recommended',
+    render:value=>Number(value)===1
+      ?<Tag color="success">已推荐</Tag>
+      :<Tag>未推荐</Tag>},
+
   {title:'版本状态',dataIndex:'version_state',render:v=><Tag color={v==='approved'||v==='published'?'green':v==='pending_review'?'orange':v==='rejected'?'red':'default'}>{label(v)}</Tag>},
+  {
+    title:'投放状态',
+    dataIndex:'delivery_label',
+    width:190,
+    render:(value,row)=>row.video_purpose==='reward'
+      ?<Tag color={
+        row.delivery_state==='awaiting_configuration'
+          ?'orange':'default'
+      }>{value||'待核查'}</Tag>
+      :'—'
+  },
   {title:'审核状态',dataIndex:'review_state',render:v=><Tag color={v==='approved'||v==='published'?'green':v==='pending_review'?'orange':v==='rejected'?'red':'default'}>{label(v)}</Tag>},
   {title:'操作',key:'detail',render:(_,r)=><Button type="link" aria-label={'审核视频版本 '+r.id} onClick={()=>onOpen(r.id,page,size)}>审核</Button>}
  ];
@@ -332,7 +355,8 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
 
  const canDecide=pending&&reviewEnabled&&hasAsset;
 
- const canPublish=data?.review_state==='approved'
+ const canPublish=data?.video_purpose==='ordinary'
+     &&data?.review_state==='approved'
      &&data?.version_state!=='published'
      &&Boolean(data?.review_id)
      &&hasAsset&&publicationEnabled;
@@ -367,7 +391,9 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
      });
 
      setNotice(result.state==='approved'
-       ?'审核通过，尚未发布'
+       ?(data.video_purpose==='reward'
+          ?'审核通过，待配置投放'
+          :'审核通过，尚未发布')
        :'已拒绝审核');
 
      setRejectOpen(false);
@@ -385,6 +411,11 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
  }
 
  async function publish(action){
+   // VE_REWARD_PUBLICATION_NOTICE
+   if(action==='publish'&&data?.video_purpose!=='ordinary'){
+     return;
+   }
+
    if(actionLock.current||busy)return;
    if(action==='publish'&&!canPublish)return;
    if(action==='unpublish'&&!canUnpublish)return;
@@ -418,7 +449,9 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
  function confirmApprove(){
    Modal.confirm({
      title:'审核通过',
-     content:'确认通过该视频审核？审核通过后仍需单独发布。',
+     content:data?.video_purpose==='reward'
+        ?'确认通过审核？通过后进入待配置投放状态，不会自动发放奖励。'
+        :'确认通过该视频审核？审核通过后仍需单独发布。',
      okText:'确认通过',
      cancelText:'取消',
      onOk:()=>decide('approved')
@@ -488,6 +521,10 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
              items={[
                {key:'title',label:'视频标题',children:data.title},
                {key:'merchant',label:'所属商家',children:data.merchant_name||data.merchant_public_id},
+               {key:'purpose',label:'视频用途',
+                children:data.video_purpose==='reward'
+                  ?'激励视频':data.video_purpose==='ordinary'
+                  ?'普通短视频':'未知'},
                {key:'creator',label:'发布人编号',children:data.creator_public_id||'—'},
                {key:'creator_kind',label:'发布主体类型',children:({
                  merchant:'商家',
@@ -498,7 +535,21 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
                {key:'content',label:'内容编号',children:data.content_key},
                {key:'version',label:'版本编号',children:data.version_key},
                {key:'state',label:'版本状态',children:label(data.version_state)},
-               {key:'review',label:'审核状态',children:label(data.review_state)},
+               {key:'rewardDelivery',label:'激励视频投放状态',
+      children:data.video_purpose==='reward'
+        ?(data.delivery_label||'待核查')
+        :'不适用'},
+     {key:'rewardMedia',label:'激励媒体核验',
+      children:data.video_purpose!=='reward'
+        ?'不适用'
+        :data.reward_media?.media_verified===true
+          ?'已核验，实际时长 '+(
+            data.reward_media.duration_ms/1000
+          ).toFixed(2)+' 秒'
+          :data.reward_media?.inspection_state==='unavailable'
+            ?'媒体暂不可用'
+            :'尚未完成核验'},
+     {key:'review',label:'审核状态',children:label(data.review_state)},
                {key:'created',label:'创建时间',children:formatUtcTime(data.created_at)}
              ]}
            />
@@ -573,7 +624,17 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
      />}
    </Card>}
 
-{data&&<Card title="审核记录">
+{data?.video_purpose==='reward'&&
+      <Alert
+        type="warning"
+        showIcon
+        style={{marginBottom:16}}
+        message="商家激励视频投放尚未开放"
+        description="当前可以审核视频素材。奖励投放开放后，才能发布至消费者激励专区。"
+      />
+   }
+
+   {data&&<Card title="审核记录">
      {data.review_history_available===true
        ?<Table
          size="small"
@@ -668,8 +729,11 @@ function VideoDetail({id,token,onExpired,onDirty,onBack}){
            onClick={confirmApprove}>审核通过</Button>
        </>}
 
-       {canPublish&&<Button type="primary"
+       {canPublish&&<Button disabled={(!canPublish)||(busy)||(!publicationEnabled)||(data?.video_purpose!=='ordinary')} type="primary"
          loading={busy}
+         title={data?.video_purpose==='reward'
+           ?'商家激励视频奖励投放尚未开放'
+           :undefined}
          onClick={()=>confirmPublish('publish')}>发布视频</Button>}
 
        {canUnpublish&&<Button danger
@@ -935,3 +999,5 @@ function ReviewVideoWithMetadata(props){
  </>;
 }
 
+
+// VE_REWARD_DELIVERY_UI

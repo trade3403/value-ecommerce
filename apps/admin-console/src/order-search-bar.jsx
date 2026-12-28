@@ -57,14 +57,14 @@ useEffect(()=>{
     />
    </label>
    <label className="order-search-field">
-    <span>开始日期</span>
+    <span>开始日期（北京时间）</span>
     <Input type="date"
      value={draft.start_date}
      onChange={e=>change('start_date',e.target.value)}
     />
    </label>
    <label className="order-search-field">
-    <span>结束日期</span>
+    <span>结束日期（北京时间）</span>
     <Input type="date"
      value={draft.end_date}
      onChange={e=>change('end_date',e.target.value)}

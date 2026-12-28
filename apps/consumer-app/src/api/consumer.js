@@ -127,11 +127,23 @@ export const consumerApi = {
     playback: (id) => consumerRequest(`/videos/${encodeURIComponent(String(id))}/playback`, { auth: false }),
   },
   tasks: {
+    signinStatus: (id, params = {}) => consumerRequest(
+      `/tasks/${encodeURIComponent(String(id))}/signin${queryString(params)}`,
+    ),
+    signin: (id) => consumerRequest(
+      `/tasks/${encodeURIComponent(String(id))}/signin`,
+      { method: 'POST', data: {} },
+    ),
     list: (params = {}) => consumerRequest(`/tasks${queryString(params)}`),
     detail: (id, params = {}) => consumerRequest(
       `/tasks/${encodeURIComponent(id)}${queryString(params)}`,
     ),
     submissions: (params = {}) => consumerRequest(`/tasks/submissions${queryString(params)}`),
+    completions: (params = {}) => consumerRequest(`/tasks/completions${queryString(params)}`),
+    complete: (id) => consumerRequest(
+      `/tasks/${encodeURIComponent(String(id))}/complete`,
+      { method: 'POST', data: {} },
+    ),
     /** C-07：未核验证据提交（≠完成/奖励） */
     submit: (id, data) => consumerRequest(
       `/tasks/${encodeURIComponent(String(id))}/submissions`,
@@ -188,20 +200,56 @@ export const consumerApi = {
     ),
   },
   rewardVideos: {
+    watchStart: data => consumerRequest(
+      '/reward-videos/watch/start',
+      { method: 'POST', data }
+    ),
+    watchProgress: data => consumerRequest(
+      '/reward-videos/watch/progress',
+      { method: 'POST', data }
+    ),
     catalog: () => consumerRequest('/reward-videos/catalog'),
     records: (params = {}) => consumerRequest(`/reward-videos/records${queryString(params)}`),
     claim: (data) => consumerRequest('/reward-videos/claim', { method: 'POST', data }),
   },
-  gifts: {
-    list: (params = {}) => consumerRequest(`/gifts${queryString(params)}`),
-    detail: (id, params = {}) => consumerRequest(
-      `/gifts/${encodeURIComponent(id)}${queryString(params)}`,
+  rewardCampaigns: {
+    catalog: () => consumerRequest('/reward-campaigns/catalog'),
+    records: (params = {}) => consumerRequest(`/reward-campaigns/records${queryString(params)}`),
+    watchStart: data => consumerRequest(
+      '/reward-campaigns/watch/start',
+      { method: 'POST', data }
     ),
-    records: (params = {}) => consumerRequest(`/gifts/records${queryString(params)}`),
+    watchProgress: data => consumerRequest(
+      '/reward-campaigns/watch/progress',
+      { method: 'POST', data }
+    ),
+    watchCancel: data => consumerRequest(
+      '/reward-campaigns/watch/cancel',
+      { method: 'POST', data }
+    ),
+    claim: (data) => consumerRequest(
+      '/reward-campaigns/claim',
+      { method: 'POST', data }
+    ),
+  },
+  gifts: {
+    list: (params = {}) => consumerRequest(`/gifts${queryString(realQuery(params))}`),
+    detail: (id, params = {}) => consumerRequest(
+      `/gifts/${encodeURIComponent(id)}${queryString(realQuery(params))}`,
+    ),
+    records: (params = {}) => consumerRequest(`/gifts/records${queryString(realQuery(params))}`),
     claim: (id, data) => consumerRequest(
       `/gifts/${encodeURIComponent(id)}/claim`,
       { method: 'POST', data },
     ),
+  },
+  memberGift: {
+    progress: () => consumerRequest('/member-gift/progress'),
+    invite: () => consumerRequest('/member-gift/invite'),
+    bind: (data) => consumerRequest('/member-gift/invite/bind', { method: 'POST', data }),
+    identity: () => consumerRequest('/member-gift/identity'),
+    applyIdentity: () => consumerRequest('/member-gift/identity/apply', { method: 'POST', data: {} }),
+    claim: () => consumerRequest('/member-gift/claim', { method: 'POST', data: {} }),
   },
 
   addresses: {

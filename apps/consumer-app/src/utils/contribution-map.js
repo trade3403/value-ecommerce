@@ -3,6 +3,8 @@
  * 兼容本地 overview fixture（含 display_balance / title / category）。
  */
 
+import { formatDisplayTime } from './display-labels.js'
+
 function formatInteger(value) {
   const text = value == null ? '' : String(value).trim()
   if (/^-?[0-9]+$/.test(text)) {
@@ -31,14 +33,7 @@ function formatDelta(value) {
 }
 
 function formatOccurredAt(value) {
-  if (value == null || value === '') return ''
-  const raw = String(value)
-  const d = new Date(raw)
-  if (!Number.isNaN(d.getTime())) {
-    const pad = (n) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-  }
-  return raw
+  return formatDisplayTime(value, '')
 }
 
 const DEFAULT_SHORTCUTS = [

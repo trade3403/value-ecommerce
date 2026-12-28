@@ -82,11 +82,25 @@ final class ConsumerTaskController
                 $db->rollBack();
                 return self::error('UNAUTHENTICATED', 401);
             }
-            $task = $db->prepare("SELECT id FROM task_definitions WHERE id=CAST(? AS UNSIGNED) AND BINARY state='published' FOR UPDATE");
+            $task = $db->prepare("SELECT kind FROM task_definitions WHERE id=CAST(? AS UNSIGNED) AND BINARY state='published' FOR UPDATE");
             $task->execute([$taskId]);
-            if ($task->fetchColumn() === false) {
+            $kind=$task->fetchColumn();
+
+            if ($kind === false) {
                 $db->rollBack();
                 return self::error('NOT_FOUND', 404);
+            }
+
+            // Daily sign-in is server-verified only.
+            if ($kind==='checkin') {
+                $db->rollBack();
+                return self::error('USE_SIGNIN_ENDPOINT',409);
+            }
+
+            require_once dirname(__DIR__).'/DailyTaskCompletion.php';
+            if (\app\DailyTaskCompletion::isActionKind((string)$kind)) {
+                $db->rollBack();
+                return self::error('USE_COMPLETE_ENDPOINT',409);
             }
 
             $existing = $db->prepare('SELECT CAST(id AS CHAR) AS id,CAST(task_id AS CHAR) AS task_id,state,created_at,evidence_hash,event_key FROM task_submissions WHERE task_id=CAST(? AS UNSIGNED) AND user_id=CAST(? AS UNSIGNED) AND event_key=? FOR UPDATE');
@@ -97,25 +111,12 @@ final class ConsumerTaskController
                     throw new \DomainException('IDEMPOTENCY_CONFLICT');
                 }
                 $db->commit();
-                $credit = null;
-                try {
-                    require_once dirname(__DIR__).'/EngagementCredit.php';
-                    $credit = \app\EngagementCredit::creditTaskReward(
-                        $db,
-                        (int)$buyer,
-                        (int)$buyer,
-                        $taskId,
-                        (string)$prior['id']
-                    );
-                } catch (\Throwable) {
-                    $credit = ['credited' => false, 'reason' => 'CREDIT_FAILED'];
-                }
                 return json(['data' => ['record' => [
                     'id' => (string) $prior['id'],
                     'task_id' => (string) $prior['task_id'],
                     'state' => $prior['state'],
                     'created_at' => $prior['created_at'],
-                ], 'credit' => $credit]])->header(['Cache-Control' => 'no-store']);
+                ], 'credit' => ['credited' => false, 'reason' => 'UNVERIFIED']]])->header(['Cache-Control' => 'no-store']);
             }
 
             try {
@@ -135,14 +136,8 @@ final class ConsumerTaskController
                 throw new \RuntimeException('Missing task submission projection');
             }
             $db->commit();
-            $credit = null;
-            try {
-                require_once dirname(__DIR__).'/EngagementCredit.php';
-                $credit = \app\EngagementCredit::creditTaskReward($db, (int)$buyer, (int)$buyer, $taskId, $id);
-            } catch (\Throwable) {
-                $credit = ['credited' => false, 'reason' => 'CREDIT_FAILED'];
-            }
-            return json(['data' => ['record' => $row, 'credit' => $credit]])->header(['Cache-Control' => 'no-store']);
+            // Unverified evidence is not a completion and must not credit 消费值.
+            return json(['data' => ['record' => $row, 'credit' => ['credited' => false, 'reason' => 'UNVERIFIED']]])->header(['Cache-Control' => 'no-store']);
         } catch (\InvalidArgumentException|\JsonException) {
             if (isset($db) && $db instanceof \PDO && $db->inTransaction()) {
                 $db->rollBack();
@@ -157,6 +152,65 @@ final class ConsumerTaskController
                 : self::error('SERVICE_UNAVAILABLE', 503);
         } catch (\Throwable) {
             if (isset($db) && $db instanceof \PDO && $db->inTransaction()) {
+                $db->rollBack();
+            }
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function complete(Request $request): Response
+    {
+        if (getenv('CONSUMER_TASK_SUBMIT_ENABLED') !== '1') {
+            return self::error('CAPABILITY_DISABLED', 503);
+        }
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $taskId = $request->route('id');
+        if (!is_string($taskId) || !preg_match('/^[1-9][0-9]{0,19}$/D', $taskId)) {
+            return self::error('NOT_FOUND', 404);
+        }
+        $db = $ctx['db'];
+        try {
+            $query = $request->get(false);
+            $type = strtolower(trim(explode(';', (string)$request->header('content-type', ''))[0]));
+            if (!is_array($query) || $query !== [] || trim((string)$request->getContent()) !== '{}' || $type !== 'application/json') {
+                throw new \InvalidArgumentException();
+            }
+            $buyer = (string)$ctx['session']['user_id'];
+            if ((string)(int)$buyer !== $buyer || (int)$buyer < 1) {
+                throw new \InvalidArgumentException();
+            }
+            require_once dirname(__DIR__).'/DailyTaskCompletion.php';
+            $db->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            $db->beginTransaction();
+            if (!ConsumerAuthService::recheckConsumerSession($db, $request, $buyer)) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED', 401);
+            }
+            $result = \app\DailyTaskCompletion::complete($db, (int)$buyer, $taskId);
+            $db->commit();
+            return json(['data' => $result])->header(['Cache-Control' => 'no-store']);
+        } catch (\InvalidArgumentException) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            return self::error('INVALID_REQUEST', 422);
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $code = $e->getMessage();
+            $status = match ($code) {
+                'NOT_FOUND' => 404,
+                'FORBIDDEN' => 403,
+                'TASK_NOT_READY', 'REWARD_NOT_CONFIGURED', 'USE_SIGNIN_ENDPOINT', 'CAPABILITY_DISABLED' => 409,
+                default => 503,
+            };
+            return self::error($status === 503 ? 'SERVICE_UNAVAILABLE' : $code, $status);
+        } catch (\Throwable) {
+            if ($db->inTransaction()) {
                 $db->rollBack();
             }
             return self::error('SERVICE_UNAVAILABLE', 503);

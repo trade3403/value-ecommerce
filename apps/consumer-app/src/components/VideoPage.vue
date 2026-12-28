@@ -30,20 +30,24 @@
 
     <template #sticky>
       <view class="video-channels">
-        <scroll-view scroll-x class="video-channels-inner" :show-scrollbar="false">
+        <scroll-view
+          scroll-x
+          class="video-channels-inner"
+          :show-scrollbar="false"
+          :scroll-into-view="'video-channel-' + selected"
+          scroll-with-animation
+        >
           <HomeButton
             v-for="channel in channels"
             :key="channel.key"
+            :id="'video-channel-' + channel.key"
             class="video-channel"
+            :aria-pressed="selected === channel.key"
             :class="{ 'is-active': selected === channel.key }"
             @click="selectChannel(channel)"
           >
-            <text v-if="channel.key !== 'more'" class="video-channel-more">{{ channel.label }}</text>
-            <view v-else class="video-channel-more">
-              <text>{{ channel.label }}</text>
-              <view class="video-channel-chevron"><HomeIcon name="next" inherit-size /></view>
-            </view>
-            <view v-if="selected === channel.key && channel.key !== 'more'" class="video-channel-underline" />
+            <text class="video-channel-label">{{ channel.label }}</text>
+            <view v-if="selected === channel.key" class="video-channel-underline" />
           </HomeButton>
         </scroll-view>
       </view>
@@ -161,13 +165,10 @@ import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
 import { hasRealConsumerApi } from '../utils/consumer-api-mode.js'
 import { usePagedList } from '../composables/usePagedList.js'
 
-const channels = [
+// VE_DYNAMIC_VIDEO_CHANNELS
+const channels = ref([
   { key: 'recommend', label: '推荐' },
-  { key: 'goods', label: '好物带货' },
-  { key: 'life', label: '生活妙招' },
-  { key: 'food', label: '美食探店' },
-  { key: 'more', label: '更多' },
-]
+])
 
 const selected = ref('recommend')
 const previewNote = ref('')
@@ -186,7 +187,7 @@ const {
 } = usePagedList({ pageSize: 20, keyOf: (item) => item?.id })
 
 const selectedLabel = computed(() => {
-  return channels.find((item) => item.key === selected.value)?.label || '推荐'
+  return channels.value.find((item) => item.key === selected.value)?.label || '推荐'
 })
 
 const error = computed(() => {
@@ -309,11 +310,46 @@ async function attachPublishedProducts(item) {
 
 async function fetchPage({ page, pageSize }) {
   const params = { page, page_size: pageSize }
-  // 正式列表契约仅接受 page/page_size；频道筛选未交付，真实 API 下不发送 channel。
-  if (!hasRealConsumerApi() && selected.value && selected.value !== 'recommend' && selected.value !== 'more') {
-    params.channel = selected.value
+  const requestedChannel = selected.value
+
+  if (hasRealConsumerApi()) {
+    if (requestedChannel === 'recommend') {
+      params.recommended = '1'
+    } else {
+      params.category_id = requestedChannel
+    }
   }
+
   const result = await consumerApi.videos.list(params)
+
+  if (hasRealConsumerApi()
+      && requestedChannel === selected.value) {
+    if (!Array.isArray(result?.categories)) {
+      throw new Error('视频分类暂不可用，请稍后重试。')
+    }
+
+    const seen = new Set()
+    const enabled = result.categories
+      .filter(item => {
+        const id = String(item?.id ?? '')
+        if (!/^[1-9][0-9]{0,19}$/.test(id)
+            || typeof item?.name !== 'string'
+            || !item.name.trim()
+            || seen.has(id)) return false
+        seen.add(id)
+        return true
+      })
+      .map(item => ({
+        key: String(item.id),
+        label: item.name.trim()
+      }))
+
+    channels.value = [
+      { key: 'recommend', label: '推荐' },
+      ...enabled
+    ]
+  }
+
   const raw = Array.isArray(result?.items)
     ? result.items
     : (Array.isArray(result?.data) ? result.data : (Array.isArray(result) ? result : null))
@@ -339,11 +375,8 @@ function reloadVideos() {
 }
 
 function selectChannel(channel) {
-  if (channel.key === 'more') {
-    toast('更多分类尚未接入')
-    return
-  }
   if (selected.value === channel.key) return
+  if (loading.value || loadingMore.value) return
   selected.value = channel.key
   resetAndReload(fetchPage).catch(() => {}).finally(syncDebug)
 }
@@ -418,3 +451,94 @@ onHide(syncDebug)
 </script>
 
 <style scoped src="./video-page.css"></style>
+
+
+<style scoped>
+/* VE_DYNAMIC_VIDEO_CHANNELS_STYLE */
+.video-channels {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.video-channels-inner {
+  width: 100%;
+  white-space: nowrap;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.video-channels-inner::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.video-channels-inner .video-channel {
+  position: relative;
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 104rpx;
+  max-width: none;
+  height: 84rpx;
+  padding: 0 24rpx !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  background: transparent;
+  border-radius: 0;
+}
+
+.video-channel-label {
+  color: #333333;
+  font-size: 28rpx;
+  white-space: nowrap;
+}
+
+.video-channel.is-active .video-channel-label {
+  color: #c91d23;
+  font-weight: 600;
+}
+
+.video-channel.is-active .video-channel-underline {
+  position: absolute;
+  left: 50%;
+  bottom: 8rpx;
+  width: 36rpx;
+  height: 5rpx;
+  transform: translateX(-50%);
+  border-radius: 5rpx;
+  background: #c91d23;
+}
+
+
+/* VE_VIDEO_TAB_CENTER_FIX */
+.video-channels-inner .video-channel {
+  position: relative !important;
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box;
+}
+
+.video-channels-inner .video-channel-underline {
+  position: absolute !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: 6rpx !important;
+  width: 36rpx !important;
+  height: 5rpx !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  transform: translateX(-50%) !important;
+  border-radius: 999rpx;
+  background: #c91d23;
+}
+</style>

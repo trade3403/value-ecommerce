@@ -3,8 +3,11 @@ declare(strict_types=1);
 
 namespace app\consumer;
 
+use app\BeijingTime;
 use think\Request;
 use think\Response;
+
+require_once dirname(__DIR__).'/BeijingTime.php';
 
 /** Read-only projections of the buyer's recorded fulfillment and refund requests. */
 final class ConsumerOrderHistoryController
@@ -145,8 +148,8 @@ final class ConsumerOrderHistoryController
                     break;
             }
             if ($state !== null) { $scope .= ' AND r.state=?'; $bindings[] = $state; }
-            if ($from !== null) { $scope .= ' AND r.created_at>=?'; $bindings[] = $from . ' 00:00:00'; }
-            if ($to !== null) { $scope .= ' AND r.created_at<=?'; $bindings[] = $to . ' 23:59:59'; }
+            if ($from !== null) { $scope .= ' AND r.created_at>=?'; $bindings[] = BeijingTime::utcStartOfDay($from); }
+            if ($to !== null) { $scope .= ' AND r.created_at<?'; $bindings[] = BeijingTime::utcStartOfNextDay($to); }
             $q = $db->prepare('SELECT COUNT(*)' . $scope);
             $q->execute($bindings);
             $total = (int) $q->fetchColumn();

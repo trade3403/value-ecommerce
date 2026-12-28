@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace app\consumer;
 
 require_once dirname(__DIR__).'/EngagementCredit.php';
+require_once dirname(__DIR__).'/BeijingTime.php';
+require_once dirname(__DIR__).'/GiftZoneCommerce.php';
 
 use app\EngagementCredit;
 use think\Request;
@@ -48,12 +50,20 @@ final class ConsumerHomeExtrasController
 
     public static function gifts(Request $request): Response
     {
-        $ctx = ConsumerAuthService::consumerContext($request);
+        $ctx = ConsumerAuthService::optionalConsumerContext($request);
         if ($ctx instanceof Response) {
             return $ctx;
         }
         try {
-            $data = EngagementCredit::listGifts($ctx['db'], (int)$ctx['session']['user_id']);
+            $pageRaw = $request->get('page', '1');
+            $sizeRaw = $request->get('page_size', '10');
+            if ((!is_string($pageRaw) && !is_int($pageRaw)) || (!is_string($sizeRaw) && !is_int($sizeRaw))
+                || !preg_match('/^[1-9][0-9]{0,4}$/D', (string)$pageRaw)
+                || !preg_match('/^[1-9][0-9]{0,2}$/D', (string)$sizeRaw)
+                || (int)$pageRaw > 10000 || (int)$sizeRaw > 100) {
+                return self::error('INVALID_REQUEST', 422);
+            }
+            $data = \app\GiftZoneCommerce::listConsumer($ctx['db'], (int)$pageRaw, (int)$sizeRaw);
             return self::reply(['data' => $data]);
         } catch (\Throwable) {
             return self::error('SERVICE_UNAVAILABLE', 503);
@@ -62,7 +72,7 @@ final class ConsumerHomeExtrasController
 
     public static function giftDetail(Request $request): Response
     {
-        $ctx = ConsumerAuthService::consumerContext($request);
+        $ctx = ConsumerAuthService::optionalConsumerContext($request);
         if ($ctx instanceof Response) {
             return $ctx;
         }
@@ -71,22 +81,61 @@ final class ConsumerHomeExtrasController
             return self::error('NOT_FOUND', 404);
         }
         try {
-            $items = EngagementCredit::listGifts($ctx['db'], (int)$ctx['session']['user_id'])['items'];
-            foreach ($items as $item) {
-                if ((string)$item['id'] === $id) {
-                    return self::reply(['data' => [
-                        'query_ok' => true,
-                        'item' => $item,
-                        'preview' => false,
-                        'note' => EngagementCredit::enabled()
-                            ? '领取后按后台发布内容发放消费值或消费券；不做实物发货。'
-                            : '数字权益入账已关闭。',
-                    ]]);
-                }
+            $commerce = \app\GiftZoneCommerce::consumerDetail($ctx['db'], $id);
+            if ($commerce !== null) {
+                return self::reply(['data' => [
+                    'query_ok' => true,
+                    'item' => $commerce,
+                    'preview' => false,
+                    'note' => '礼包商品复用商城详情、购物车和订单。奖励比例确认前购买不会额外发放礼包消费值。',
+                ]]);
             }
-            return self::error('NOT_FOUND', 404);
+            $userId = (int)($ctx['session']['user_id'] ?? 0);
+            $item = EngagementCredit::giftDetail($ctx['db'], $userId, $id);
+            if ($item === null) {
+                return self::error('NOT_FOUND', 404);
+            }
+            return self::reply(['data' => [
+                'query_ok' => true,
+                'item' => $item,
+                'preview' => false,
+                'note' => '礼包奖励规则尚未确认，当前不开放领取。历史领取记录仍可查询。',
+            ]]);
         } catch (\Throwable) {
             return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
+    public static function giftImage(Request $request): Response
+    {
+        $ctx = ConsumerAuthService::optionalConsumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+        $id = $request->route('id');
+        if (!is_string($id) || !preg_match('/^[1-9][0-9]{0,19}$/D', $id)) {
+            return self::error('NOT_FOUND', 404);
+        }
+        try {
+            require_once dirname(__DIR__).'/CatalogImageUpload.php';
+            require_once dirname(__DIR__).'/EngagementConfig.php';
+            \app\EngagementConfig::requireGiftCoverSchema($ctx['db']);
+            $stmt = $ctx['db']->prepare("SELECT cover_object_key FROM gift_packages WHERE id=CAST(? AS UNSIGNED) AND state='published'");
+            $stmt->execute([$id]);
+            $key = $stmt->fetchColumn();
+            if (!is_string($key) || $key === '') {
+                return self::error('NOT_FOUND', 404);
+            }
+            $data = \app\CatalogImageUpload::readGiftAsset($ctx['db'], $key);
+            return Response::create($data['bytes'], 'html', 200)->header([
+                'Content-Type' => $data['mime_type'],
+                'Content-Length' => (string)strlen($data['bytes']),
+                'Cache-Control' => 'no-store',
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Disposition' => 'inline',
+            ]);
+        } catch (\Throwable) {
+            return self::error('NOT_FOUND', 404);
         }
     }
 
@@ -97,46 +146,25 @@ final class ConsumerHomeExtrasController
             return $ctx;
         }
         try {
-            $q = $ctx['db']->prepare(
-                'SELECT CAST(c.id AS CHAR) AS id, CAST(c.gift_id AS CHAR) AS gift_id, g.title, g.reward_kind,
-                        CAST(c.reward_units AS CHAR) AS reward_units, c.created_at
-                 FROM gift_claims c
-                 JOIN gift_packages g ON g.id=c.gift_id
-                 WHERE c.user_id=?
-                 ORDER BY c.id DESC
-                 LIMIT 100'
-            );
-            $q->execute([(int)$ctx['session']['user_id']]);
-            $raw = $q->fetchAll(\PDO::FETCH_ASSOC);
-            $items = [];
-            foreach ($raw as $row) {
-                $kind = ((string)($row['reward_kind'] ?? '')) === 'voucher' ? 'voucher' : 'contribution';
-                $label = $kind === 'voucher' ? '消费券' : '消费值';
-                $items[] = [
-                    'id' => $row['id'],
-                    'gift_id' => $row['gift_id'],
-                    'title' => $row['title'],
-                    'reward_kind' => $kind,
-                    'status_label' => '已领取',
-                    'status_tone' => 'claimed',
-                    'created_at_label' => $row['created_at'],
-                    'note' => '已发放'.$label.' '.$row['reward_units'],
-                    'detail' => [
-                        'path' => '/pages/gift-detail/index?id='.rawurlencode((string)$row['gift_id']),
-                    ],
-                ];
+            $pageRaw = $request->get('page', '1');
+            $sizeRaw = $request->get('page_size', '10');
+            if ((!is_string($pageRaw) && !is_int($pageRaw)) || (!is_string($sizeRaw) && !is_int($sizeRaw))
+                || !preg_match('/^[1-9][0-9]{0,4}$/D', (string)$pageRaw)
+                || !preg_match('/^[1-9][0-9]{0,2}$/D', (string)$sizeRaw)
+                || (int)$pageRaw > 10000 || (int)$sizeRaw > 100) {
+                return self::error('INVALID_REQUEST', 422);
             }
-            return self::reply(['data' => [
-                'query_ok' => true,
-                'items' => $items,
-                'total' => count($items),
-                'page' => 1,
-                'page_size' => 100,
-                'has_more' => false,
-                'empty' => count($items) === 0
-                    ? ['title' => '暂无礼包记录', 'description' => '领取成功后将显示在此']
-                    : null,
-            ]]);
+            $status = strtolower(trim((string)$request->get('status', 'all')));
+            $data = EngagementCredit::listGiftRecords(
+                $ctx['db'],
+                (int)$ctx['session']['user_id'],
+                (int)$pageRaw,
+                (int)$sizeRaw,
+                $status
+            );
+            return self::reply(['data' => $data]);
+        } catch (\InvalidArgumentException) {
+            return self::error('INVALID_REQUEST', 422);
         } catch (\Throwable) {
             return self::error('SERVICE_UNAVAILABLE', 503);
         }
@@ -159,6 +187,9 @@ final class ConsumerHomeExtrasController
             }
             $uid = (int)$ctx['session']['user_id'];
             $db = $ctx['db'];
+            if (\app\GiftZoneCommerce::listedProduct($db, $id)) {
+                return self::error('RULE_NOT_CONFIGURED', 422);
+            }
             $db->beginTransaction();
             if (!ConsumerAuthService::recheckConsumerSession($db, $request, (string)$uid)) {
                 $db->rollBack();
@@ -192,6 +223,18 @@ final class ConsumerHomeExtrasController
             require_once dirname(__DIR__).'/RewardVideoCatalog.php';
             require_once dirname(__DIR__).'/EngagementCredit.php';
             $data = \app\RewardVideoCatalog::listPublished($ctx['db']);
+            $daily=$ctx['db']->prepare(
+                'SELECT COALESCE(SUM(reward_units),0)
+                 FROM reward_video_claims
+                 WHERE user_id=? AND claim_day=?'
+            );
+            $daily->execute([
+                (int)$ctx['session']['user_id'],
+                \app\BeijingTime::today()
+            ]);
+            $data['daily_used']=(string)$daily->fetchColumn();
+            $data['reward_day']=\app\BeijingTime::today();
+            $data['reward_timezone']='Asia/Shanghai';
             return self::reply(['data' => $data]);
         } catch (\Throwable) {
             return self::error('SERVICE_UNAVAILABLE', 503);
@@ -207,19 +250,21 @@ final class ConsumerHomeExtrasController
             if (!is_string($key) || !preg_match('/^[a-z0-9_-]{1,80}$/D', $key)) {
                 return self::error('NOT_FOUND', 404);
             }
-            $token = null;
-            $auth = (string)$request->header('authorization', '');
-            if (preg_match('/^Bearer ([a-f0-9]{64})$/D', $auth, $m)) {
-                $token = $m[1];
-            } else {
-                $q = $request->get(false);
-                if (is_array($q) && is_string($q['access_token'] ?? null) && preg_match('/^[a-f0-9]{64}$/D', $q['access_token'])) {
-                    $token = $q['access_token'];
-                }
+
+            $query=$request->get(false);
+
+            if (!is_array($query)
+                || count($query)!==1
+                || !is_string($query['playback_token']??null)
+                || !preg_match(
+                    '/^[a-f0-9]{64}$/D',
+                    $query['playback_token']
+                )) {
+                return self::error('UNAUTHENTICATED',401);
             }
-            if ($token === null) {
-                return self::error('UNAUTHENTICATED', 401);
-            }
+
+            $playbackToken=$query['playback_token'];
+
             $host = getenv('VALUE_DB_HOST');
             $name = getenv('VALUE_DB_NAME');
             $user = getenv('VALUE_DB_USER');
@@ -239,17 +284,52 @@ final class ConsumerHomeExtrasController
                     \PDO::ATTR_TIMEOUT => 3,
                 ]
             );
-            $sess = $db->prepare(
-                'SELECT s.user_id FROM auth_sessions s JOIN users u ON u.id=s.user_id
-                 WHERE s.token_hash=? AND s.portal="consumer" AND s.merchant_id IS NULL
-                   AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status=1 LIMIT 1'
+            $db->exec("SET time_zone='+00:00'");
+
+            $sess=$db->prepare(
+                "SELECT w.clip_sha256
+                 FROM reward_video_watch_sessions w
+                 JOIN reward_video_clips c ON c.id=w.clip_id
+                 JOIN users u ON u.id=w.user_id
+                 JOIN auth_sessions a
+                   ON a.token_hash=w.auth_token_hash
+                  AND a.user_id=w.user_id
+                  AND a.portal='consumer'
+                  AND a.merchant_id IS NULL
+                  AND a.revoked_at IS NULL
+                  AND a.expires_at>UTC_TIMESTAMP()
+                 WHERE w.playback_token_hash=?
+                   AND c.video_key=?
+                   AND c.state='published'
+                   AND c.content_sha256=w.clip_sha256
+                   AND u.status=1
+                   AND w.expires_at>UTC_TIMESTAMP(3)
+                   AND w.state IN (
+                       'created','playing','paused','ready'
+                   )
+                 LIMIT 1"
             );
-            $sess->execute([hash('sha256', $token)]);
-            if ($sess->fetchColumn() === false) {
-                return self::error('UNAUTHENTICATED', 401);
+
+            $sess->execute([
+                hash('sha256',$playbackToken),$key
+            ]);
+
+            $expectedHash=$sess->fetchColumn();
+
+            if ($expectedHash===false) {
+                return self::error('UNAUTHENTICATED',401);
             }
+
             $file = \app\RewardVideoCatalog::openStream($db, $key);
             $path = $file['path'];
+            if (!hash_equals(
+                (string)$expectedHash,
+                (string)hash_file('sha256',$path)
+            )) {
+                return self::error(
+                    'PLAYBACK_UNAVAILABLE',409
+                );
+            }
             $size = (int)$file['byte_size'];
             $mime = (string)$file['mime_type'];
             $start = 0;
@@ -292,6 +372,26 @@ final class ConsumerHomeExtrasController
             if ($status === 206) {
                 $headers['Content-Range'] = 'bytes '.$start.'-'.$end.'/'.$size;
             }
+            if (strlen($body)!==$length) {
+                return self::error('PLAYBACK_UNAVAILABLE',409);
+            }
+
+            $mark=$db->prepare(
+                "UPDATE reward_video_watch_sessions
+                 SET media_accessed_at=COALESCE(
+                     media_accessed_at,UTC_TIMESTAMP(3)
+                 )
+                 WHERE playback_token_hash=?
+                   AND expires_at>UTC_TIMESTAMP(3)
+                   AND state IN (
+                       'created','playing','paused','ready'
+                   )"
+            );
+
+            $mark->execute([
+                hash('sha256',$playbackToken)
+            ]);
+
             return response($body, $status)->header($headers);
         } catch (\DomainException $e) {
             return match ($e->getMessage()) {
@@ -313,23 +413,34 @@ final class ConsumerHomeExtrasController
         try {
             require_once dirname(__DIR__).'/EngagementConfig.php';
             $rule = \app\EngagementConfig::readRewardVideo($ctx['db']);
-            $q = $ctx['db']->prepare(
-                'SELECT CAST(id AS CHAR) AS id, video_key, CAST(reward_units AS CHAR) AS reward_units,
-                        watch_seconds, claim_day, created_at
-                 FROM reward_video_claims
-                 WHERE user_id=?
-                 ORDER BY id DESC
-                 LIMIT 100'
+            
+            require_once dirname(__DIR__).
+                '/RewardVideoCatalog.php';
+
+            $pageData=\app\RewardVideoCatalog::consumerRecordsPage(
+                $ctx['db'],
+                (string)$ctx['session']['user_id'],
+                $request->get()
             );
-            $q->execute([(int)$ctx['session']['user_id']]);
-            $raw = $q->fetchAll(\PDO::FETCH_ASSOC);
+
+            $raw=$pageData['items'];
+
             $items = [];
             foreach ($raw as $row) {
                 $items[] = [
                     'id' => $row['id'],
                     'title' => '激励视频 · '.$row['video_key'],
-                    'status_label' => '已入账',
-                    'status_tone' => 'verified',
+                    'status_label' => match($row['verification']) {
+                        'verified'=>'已入账',
+                        'legacy'=>'历史领取',
+                        default=>'待核查'
+                    },
+                    'status_tone' =>
+                        $row['verification']==='verified'
+                        ?'verified':'neutral',
+                    'verification'=>$row['verification'],
+                    'contribution_entry_id'=>
+                        $row['contribution_entry_id'],
                     'watched_at_label' => $row['created_at'],
                     'reward_display' => '+'.$row['reward_units'].' 消费值',
                     'note' => '有效观看 '.$row['watch_seconds'].' 秒 · '.$row['claim_day'],
@@ -341,10 +452,14 @@ final class ConsumerHomeExtrasController
             return self::reply(['data' => [
                 'query_ok' => true,
                 'items' => $items,
-                'total' => count($items),
-                'page' => 1,
-                'page_size' => 100,
-                'has_more' => false,
+                'total' => $pageData['total'],
+                'total_reward_units'=>$pageData['reward_units'],
+                'timezone'=>$pageData['timezone'],
+                'page' => $pageData['page'],
+                'page_size' => $pageData['page_size'],
+                'has_more' =>
+                    $pageData['page']*$pageData['page_size']
+                    <(int)$pageData['total'],
                 'reward_enabled' => EngagementCredit::enabled() && $rule['configured'],
                 'credit_executable' => EngagementCredit::enabled(),
                 'rule' => $rule,
@@ -356,6 +471,8 @@ final class ConsumerHomeExtrasController
                     : '消费值入账已关闭。',
                 'preview' => false,
             ]]);
+        } catch (\InvalidArgumentException) {
+            return self::error('INVALID_REQUEST',422);
         } catch (\Throwable) {
             return self::error('SERVICE_UNAVAILABLE', 503);
         }
@@ -363,52 +480,207 @@ final class ConsumerHomeExtrasController
 
     public static function claimRewardVideo(Request $request): Response
     {
-        $ctx = ConsumerAuthService::consumerContext($request);
+        return self::rewardWatchAction($request,'claim');
+    }
+
+
+    // VE_REWARD_VIDEO_WATCH_API
+
+    public static function startRewardWatch(
+        Request $request
+    ): Response {
+        return self::rewardWatchAction($request,'start');
+    }
+
+    public static function progressRewardWatch(
+        Request $request
+    ): Response {
+        return self::rewardWatchAction($request,'progress');
+    }
+
+    private static function rewardWatchAction(
+        Request $request,string $action
+    ): Response {
+        $ctx=ConsumerAuthService::consumerContext($request);
+
         if ($ctx instanceof Response) {
             return $ctx;
         }
+
+        $db=$ctx['db'];
+        $uid=(int)$ctx['session']['user_id'];
+
         try {
-            $body = self::parseBody($request, ['idempotency_key', 'video_key', 'watch_seconds']);
-            if (!is_string($body['idempotency_key']) || !preg_match('/^[a-z0-9_-]{1,80}$/D', $body['idempotency_key'])) {
+            require_once dirname(__DIR__).
+                '/RewardVideoWatch.php';
+
+            if ($request->get(false)!==[]) {
                 throw new \InvalidArgumentException();
             }
-            if (!is_string($body['video_key']) || !preg_match('/^[a-z0-9_-]{1,80}$/D', $body['video_key'])) {
+
+            $type=strtolower(trim(explode(
+                ';',
+                (string)$request->header('content-type','')
+            )[0]));
+
+            if ($type!=='application/json'
+                || strlen((string)$request->getContent())>4096) {
                 throw new \InvalidArgumentException();
             }
-            if (!(is_int($body['watch_seconds']) || (is_string($body['watch_seconds']) && preg_match('/^[1-9][0-9]{0,5}$/D', $body['watch_seconds'])))) {
-                throw new \InvalidArgumentException();
-            }
-            $uid = (int)$ctx['session']['user_id'];
-            $db = $ctx['db'];
-            $db->beginTransaction();
-            if (!ConsumerAuthService::recheckConsumerSession($db, $request, (string)$uid)) {
-                $db->rollBack();
-                return self::error('UNAUTHENTICATED', 401);
-            }
-            $db->commit();
-            $data = EngagementCredit::claimRewardVideo(
-                $db,
-                $uid,
-                $uid,
-                $body['video_key'],
-                $body['idempotency_key'],
-                (int)$body['watch_seconds']
-            );
-            return self::reply(['data' => $data]);
-        } catch (\InvalidArgumentException|\JsonException) {
-            return self::error('INVALID_REQUEST', 422);
-        } catch (\DomainException $e) {
-            return match ($e->getMessage()) {
-                'CREDIT_DISABLED' => self::error('CAPABILITY_DISABLED', 503),
-                'RULE_NOT_CONFIGURED', 'WATCH_TOO_SHORT' => self::error($e->getMessage(), 422),
-                'NOT_FOUND' => self::error('NOT_FOUND', 404),
-                'DAILY_CAP', 'IDEMPOTENCY_CONFLICT' => self::error($e->getMessage(), 409),
-                default => self::error('SERVICE_UNAVAILABLE', 503),
+
+            $fields=match ($action) {
+                'start'=>['video_key'],
+                'progress'=>[
+                    'session_key','sequence',
+                    'position_ms','action'
+                ],
+                'claim'=>['session_key'],
+                default=>throw new \InvalidArgumentException()
             };
+
+            $body=self::parseBody($request,$fields);
+
+            if (count($body)!==count($fields)) {
+                throw new \InvalidArgumentException();
+            }
+
+            if ($action==='start') {
+                if (!is_string($body['video_key']??null)) {
+                    throw new \InvalidArgumentException();
+                }
+            } else {
+                if (!is_string($body['session_key']??null)
+                    || !preg_match(
+                        '/^[a-f0-9]{64}$/D',
+                        $body['session_key']
+                    )) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+
+            if ($action==='progress') {
+                if (!is_int($body['sequence']??null)
+                    || !is_int($body['position_ms']??null)
+                    || !is_string($body['action']??null)) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+
+            $db->exec(
+                'SET TRANSACTION ISOLATION LEVEL READ COMMITTED'
+            );
+
+            $db->beginTransaction();
+
+            if (!ConsumerAuthService::recheckConsumerSession(
+                $db,$request,(string)$uid
+            )) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED',401);
+            }
+
+            $auth=(string)$request->header(
+                'authorization',''
+            );
+
+            if (!preg_match(
+                '/^Bearer ([a-f0-9]{64})$/D',
+                $auth,$match
+            )) {
+                $db->rollBack();
+                return self::error('UNAUTHENTICATED',401);
+            }
+
+            $authHash=hash('sha256',$match[1]);
+
+            if ($action!=='start') {
+                $owner=$db->prepare(
+                    'SELECT id
+                     FROM reward_video_watch_sessions
+                     WHERE session_key=?
+                       AND user_id=?
+                       AND auth_token_hash=?'
+                );
+                $owner->execute([
+                    $body['session_key'],$uid,$authHash
+                ]);
+
+                if ($owner->fetchColumn()===false) {
+                    $db->rollBack();
+                    return self::error('NOT_FOUND',404);
+                }
+            }
+
+            $data=match ($action) {
+                'start'=>\app\RewardVideoWatch::create(
+                    $db,$uid,$body['video_key'],$authHash
+                ),
+                'progress'=>\app\RewardVideoWatch::progress(
+                    $db,$uid,$body['session_key'],
+                    $body['sequence'],
+                    $body['position_ms'],
+                    $body['action']
+                ),
+                'claim'=>\app\RewardVideoWatch::claim(
+                    $db,$uid,$body['session_key']
+                )
+            };
+
+            $db->commit();
+
+            return self::reply(['data'=>$data]);
+
+        } catch (\InvalidArgumentException|\JsonException) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            return self::error('INVALID_REQUEST',422);
+
+        } catch (\DomainException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            return match ($e->getMessage()) {
+                'FORBIDDEN'=>self::error('FORBIDDEN',403),
+                'NOT_FOUND'=>self::error('NOT_FOUND',404),
+                'CREDIT_DISABLED'=>self::error(
+                    'CAPABILITY_DISABLED',503
+                ),
+                'RULE_NOT_CONFIGURED',
+                'CLIP_TOO_SHORT',
+                'WATCH_TOO_SHORT'=>self::error(
+                    $e->getMessage(),422
+                ),
+                'DAILY_CAP',
+                'SESSION_EXPIRED',
+                'SESSION_UNAVAILABLE',
+                'SEQUENCE_CONFLICT',
+                'MEDIA_REQUIRED',
+                'PLAY_REQUIRED',
+                'INVALID_PLAY_POSITION',
+                'CLIP_CHANGED',
+                'RULE_CHANGED'=>self::error(
+                    $e->getMessage(),409
+                ),
+                default=>self::error(
+                    'SERVICE_UNAVAILABLE',503
+                )
+            };
+
         } catch (\Throwable) {
-            return self::error('SERVICE_UNAVAILABLE', 503);
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            return self::error(
+                'SERVICE_UNAVAILABLE',503
+            );
         }
     }
+
+
 
     public static function foodBrand(Request $request): Response
     {

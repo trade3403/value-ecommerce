@@ -3,6 +3,8 @@
  * preview=true；写入仅本地预览，confirmed=false；禁止冒充正式成功/正式处理结果。
  */
 
+import { formatDisplayTime } from '../utils/display-labels.js'
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
@@ -146,11 +148,7 @@ let FEEDBACK_STORE = [
 ]
 
 function formatTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return String(iso)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatDisplayTime(iso, '')
 }
 
 function projectListItem(row) {

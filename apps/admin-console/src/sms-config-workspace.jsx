@@ -5,6 +5,7 @@ import {
  Space,Spin,Tag,Typography,Popconfirm,Modal,Table
 } from 'antd';
 import {api} from './api.mjs';
+import {formatUtcTime} from './datetime.mjs';
 
 const empty={
  access_id:'',secret:'',app_id:'',
@@ -304,8 +305,7 @@ export function SmsConfigWorkspace({
     locale={{emptyText:logsLoaded?'暂无发送记录':'请点击刷新记录'}}
     columns={[
      {title:'发送时间',dataIndex:'created_at',
-      render:v=>v?new Date(v.replace(' ','T')+'Z')
-       .toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'—'},
+      render:formatUtcTime},
      {title:'服务商',dataIndex:'provider',
       render:v=>v==='aliyun'?'阿里云':'腾讯云'},
      {title:'手机号',dataIndex:'phone_masked'},

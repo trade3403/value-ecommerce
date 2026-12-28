@@ -3,16 +3,14 @@
  * 点餐/预约/核销/支付/礼包领取/奖励未确认 → 动作禁用，禁止伪造成功、评分、到账。
  */
 
+import { formatDisplayTime } from '../utils/display-labels.js'
+
 function clone(v) {
   return JSON.parse(JSON.stringify(v))
 }
 
 function formatTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return String(iso)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatDisplayTime(iso, '')
 }
 
 function detailShell({
@@ -436,7 +434,7 @@ export function buildGiftDetail(id, opts = {}) {
     preview: true,
     policy_confirmed: true,
     source: 'ui_fixture',
-    note: '静态设计示例 · 正式环境发放消费值/消费券，不做实物',
+    note: '静态设计示例 · 礼包奖励规则尚未确认，预览不发放权益',
     contract_ready: true,
     query_ok: true,
     item: {
@@ -445,11 +443,11 @@ export function buildGiftDetail(id, opts = {}) {
       title_display: partial && !hit ? '礼包名称：暂未提供' : (hit?.title || '礼包名称（示例）'),
       subtitle: hit?.subtitle || '',
       contents: Array.isArray(hit?.contents) ? hit.contents : [],
-      eligibility: hit?.eligibility || '登录用户可领一次',
+      eligibility: hit?.eligibility || '礼包奖励规则待确认，暂不可领取',
       available: hit?.available === true,
       claim_enabled: false,
       claim_label: '请连接正式接口领取',
-      claim_blocked_reason: 'UI 预览不发放权益；正式环境按后台已发布礼包领取。',
+      claim_blocked_reason: 'UI 预览不发放权益；正式环境奖励规则确认前不开放领取。',
       preview: true,
     },
   }

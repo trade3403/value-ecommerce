@@ -2,11 +2,11 @@
   <AppPageLayout
     class="td-page"
     :show-tab-bar="false"
-    :footer-visible="!bootLoading && !fatalError"
+    :footer-visible="!bootLoading && !fatalError && !isSignin"
   >
     <template #nav>
       <AppNavBar
-        title="任务详情"
+        :title="isSignin ? '每日签到' : (item?.title || '任务详情')"
         :back-icon="icon('back')"
         fallback-tab="/pages/tasks/index"
         manual-back
@@ -25,6 +25,12 @@
         :action-label="fatalError.retryable !== false ? '重新加载' : '返回'"
         @action="fatalError.retryable !== false ? reload() : goBack()"
       />
+      <DailySigninPanel
+        v-else-if="isSignin"
+        :key="taskId"
+        :task-id="taskId"
+      />
+
       <template v-else-if="item">
         <view class="td-card">
           <view class="td-head">
@@ -39,7 +45,7 @@
             <text class="td-label">奖励说明</text>
             <text class="td-value">{{ item.reward_display }}</text>
           </view>
-          <text v-if="!item.reward_confirmed" class="td-hint">奖励以服务端核验为准，不在本页推断到账。</text>
+          <text v-if="item.progress_label" class="td-hint">{{ item.progress_label }}</text>
         </view>
 
         <view class="td-card">
@@ -52,26 +58,10 @@
           <text v-for="(line, i) in item.instructions || []" :key="'i'+i" class="td-line">{{ line }}</text>
         </view>
 
-        <view v-if="submitSupported" class="td-card">
-          <text class="td-heading">证据摘要提交</text>
-          <text class="td-line">仅提交已确认的 64 位十六进制 evidence_hash；不上传媒体、不发放奖励。</text>
-          <input
-            class="td-hash-input"
-            :value="evidenceHash"
-            maxlength="64"
-            placeholder="粘贴 64 位 hex 证据摘要"
-            placeholder-class="td-placeholder"
-            @input="onHashInput"
-          />
-          <text v-if="hashError" class="td-hint" style="color:#c62828">{{ hashError }}</text>
-        </view>
-
         <HomeButton class="td-card td-link" @click="openRecords">
-          <text class="td-link-title">{{ recordsLabel }}</text>
+          <text class="td-link-title">完成记录</text>
           <image class="td-chevron" :src="icon('chevron')" mode="aspectFit" aria-hidden="true" />
         </HomeButton>
-
-        <text v-if="previewNote" class="td-note">{{ previewNote }}</text>
       </template>
     </view>
 
@@ -95,28 +85,40 @@
 import {showConsumerToast} from "../utils/consumer-toast.js";
 
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppListState from './AppListState.vue'
 import AppNavBar from './AppNavBar.vue'
 import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
+import DailySigninPanel from './DailySigninPanel.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
-import { formatDisplayTime, taskDisplayTitle, taskKindLabel, taskStateLabel } from '../utils/display-labels.js'
+import { goConsumerLogin, isConsumerUnauthenticated, needsConsumerLogin } from '../utils/consumer-login.js'
+import { taskDisplayTitle } from '../utils/display-labels.js'
 
 const taskId = ref('')
+const isSignin = ref(false)
 const bootLoading = ref(true)
 const payload = ref(null)
 const submitting = ref(false)
-const submitSupported = ref(false)
-const evidenceHash = ref('')
-const hashError = ref('')
+const loadedOnce = ref(false)
+let loginRedirected = false
+
+function requireLogin() {
+  payload.value = {
+    query_ok: false,
+    error: { title: '请先登录', description: '登录后可查看任务详情。', retryable: false },
+  }
+  bootLoading.value = false
+  if (!loginRedirected) {
+    loginRedirected = true
+    goConsumerLogin()
+  }
+}
 
 const item = computed(() => payload.value?.item || null)
-const previewNote = computed(() => (payload.value?.preview ? (payload.value.note || '') : ''))
-const recordsLabel = computed(() => payload.value?.records_label || '完成记录')
-const actionEnabled = computed(() => submitSupported.value === true)
-const actionLabel = computed(() => (submitSupported.value ? '提交证据摘要' : (item.value?.action?.label || '暂不可用')))
+const actionEnabled = computed(() => item.value?.action_enabled === true)
+const actionLabel = computed(() => item.value?.action_label || '暂不可用')
 const fatalError = computed(() => {
   if (payload.value?.query_ok === true && item.value) return null
   const err = payload.value?.error
@@ -133,141 +135,153 @@ function icon(name) {
   return assetUrl(`static/task-detail/${key}.svg`)
 }
 
-function statusLabel(own) {
-  if (!own) return '未提交'
-  if (own.state === 'unverified') return '已提交（未核验）'
-  if (own.state === 'verified') return '已核验'
-  if (own.state === 'evidence_accepted') return '证据已通过（无奖励）'
-  if (own.state === 'evidence_rejected') return '证据未通过'
-  return taskStateLabel(own.state)
+function rulesFor(kind, completion) {
+  const target = Number(completion?.progress?.target_count || 1)
+  if (kind === 'browse') {
+    return [
+      `今日浏览至少 ${target} 个商品详情后，可领取奖励。`,
+      '浏览记录以服务端当日记录为准，按北京时间计算。',
+    ]
+  }
+  if (kind === 'video') {
+    if (completion?.specified_video_id) {
+      return [
+        '今日观看后台指定的短视频后，可领取奖励。',
+        '需实际打开并播放该视频，按北京时间计算。',
+      ]
+    }
+    return [
+      `今日观看至少 ${target} 个已发布短视频后，可领取奖励。`,
+      '需实际打开并播放视频，按北京时间计算。',
+    ]
+  }
+  if (kind === 'follow') {
+    return [
+      `今日在店铺页收藏至少 ${target} 家店铺后，可领取奖励。`,
+      '打开商品详情进入店铺，收藏后返回本页核验，按北京时间计算。',
+    ]
+  }
+  return ['按页面说明完成任务，奖励以服务端核验结果为准。']
 }
 
-function mapFormalDetail(data) {
-  const own = data?.own_submission || null
+function mapDetail(data) {
+  const completion = data?.completion || null
+  const completed = data?.completed_today === true || completion?.completed_today === true
+  const ready = completion?.can_complete === true
+  const reward = completion?.reward_units || data?.reward_units
+  const progress = completion?.progress
   return {
     query_ok: true,
-    preview: false,
-    note: '',
-    records_label: '我的提交记录',
-    records_path: '/pages/task-records/index',
     item: {
       title: taskDisplayTitle(data?.title, data?.kind),
-      status_label: statusLabel(own),
-      summary: data?.kind ? `类型：${taskKindLabel(data.kind)}` : '任务详情',
-      reward_display: '奖励未开放',
-      reward_confirmed: false,
-      rules: ['提交仅保存未核验证据摘要，不代表任务完成或奖励到账。'],
-      instructions: own
-        ? [
-            `最近提交状态：${statusLabel(own)}`,
-            own.created_at ? `提交时间：${formatDisplayTime(own.created_at)}` : '',
-            '提交后需等待核验，通过前不代表任务完成。',
-          ].filter(Boolean)
-        : ['可查看已发布任务；证据采集通道确认前不伪造成功提交。'],
-      action: {
-        enabled: true,
-        label: '提交证据摘要',
-        message: '当前仅支持提交已确认的证据摘要，图片和视频采集暂未开放。',
-      },
-      own_submission: own,
+      status_label: completed ? '今日已完成' : (ready ? '条件已满足，可领取' : '待完成'),
+      summary: data?.description || completion?.description || '完成任务获得消费值',
+      reward_display: reward ? `${reward} 消费值` : '奖励以后台配置为准',
+      progress_label: progress
+        ? `当前进度 ${progress.current_count}/${progress.target_count}`
+        : '',
+      rules: rulesFor(data?.kind, completion),
+      instructions: completed
+        ? ['今日任务已完成，奖励已按后台配置发放。']
+        : ready
+          ? ['服务端已核验完成条件，点击下方领取奖励。']
+          : ['先前往对应页面完成任务，返回本页后由服务端核验。'],
+      action_enabled: !completed,
+      action_label: completed ? '今日已完成' : (ready ? '领取奖励' : '去完成'),
+      action_mode: completed ? 'done' : (ready ? 'claim' : 'go'),
+      action_path: completion?.action_path || '',
+      action_tab: completion?.action_tab === true,
+      kind: data?.kind,
     },
   }
 }
 
-function onHashInput(event) {
-  evidenceHash.value = String(event?.detail?.value || '').trim().toLowerCase()
-  hashError.value = ''
-}
-
-async function probeSubmitCapability() {
-  if (!/^[1-9][0-9]{0,19}$/.test(String(taskId.value || ''))) {
-    submitSupported.value = false
+async function reload() {
+  if (!taskId.value) return
+  if (needsConsumerLogin()) {
+    requireLogin()
     return
   }
-  try {
-    // Intentionally invalid evidence_hash: probe gate only; never write a submission.
-    await consumerApi.tasks.submit(taskId.value, {
-      idempotency_key: `probe-${Date.now()}`,
-      evidence_hash: 'invalid',
-    })
-    submitSupported.value = false
-  } catch (err) {
-    const status = Number(err?.status || 0)
-    const code = err?.code || err?.data?.code || ''
-    if (status === 503 || code === 'CAPABILITY_DISABLED') {
-      submitSupported.value = false
-      return
-    }
-    // Gate on → validation/not-found before insert.
-    submitSupported.value = status === 422 || status === 404
-      || code === 'INVALID_REQUEST' || code === 'NOT_FOUND'
-  }
-}
-
-async function reload() {
-  bootLoading.value = true
+  loginRedirected = false
+  bootLoading.value = !loadedOnce.value
   try {
     const data = await consumerApi.tasks.detail(taskId.value)
-    // Formal contract: {id,kind,title,own_submission}; fixture packs may still return query_ok wrappers.
-    if (data && data.query_ok === true && data.item) {
-      payload.value = data
-    } else if (data && (data.id != null || data.title != null)) {
-      payload.value = mapFormalDetail(data)
+    isSignin.value = data?.kind === 'checkin' || data?.item?.kind === 'checkin'
+    if (isSignin.value) {
+      payload.value = {
+        query_ok: true,
+        item: { title: '每日签到' },
+      }
+      loadedOnce.value = true
+      return
+    }
+    if (data && (data.id != null || data.title != null)) {
+      payload.value = mapDetail(data)
     } else {
       throw new Error('任务详情响应无法识别')
     }
-    await probeSubmitCapability()
+    loadedOnce.value = true
     if (typeof window !== 'undefined') {
       window.__taskDetailDebug = {
         id: taskId.value,
-        queryOk: payload.value?.query_ok === true,
-        ownSubmission: payload.value?.item?.own_submission?.state || null,
-        submitSupported: submitSupported.value,
-        rewardConfirmed: payload.value?.item?.reward_confirmed === true,
+        kind: data?.kind || null,
+        completed: payload.value?.item?.action_mode === 'done',
+        action: payload.value?.item?.action_mode || null,
       }
     }
   } catch (err) {
+    if (isConsumerUnauthenticated(err)) {
+      requireLogin()
+      return
+    }
     const status = Number(err?.status || 0)
     const code = err?.code || err?.data?.code || ''
     payload.value = {
       query_ok: false,
-      preview: false,
       error: {
         title: status === 503 || code === 'CAPABILITY_DISABLED' ? '任务能力尚未开放' : '任务详情加载失败',
         description: err?.message || '请检查网络后重试',
         retryable: status !== 404,
       },
     }
-    submitSupported.value = false
   } finally {
     bootLoading.value = false
   }
 }
 
-async function doAction() {
-  if (!submitSupported.value) {
-    toast(item.value?.action?.message || '任务通道尚未开放')
+function openActionPath(path, asTab) {
+  if (!path) {
+    toast('任务入口尚未接通')
     return
   }
-  const hash = evidenceHash.value.trim().toLowerCase()
-  if (!/^[a-f0-9]{64}$/.test(hash)) {
-    hashError.value = '请输入 64 位十六进制 evidence_hash'
-    toast(hashError.value)
+  if (asTab) {
+    uni.switchTab({
+      url: path,
+      fail: () => uni.navigateTo({ url: path, fail: () => toast('任务入口尚未接通') }),
+    })
+    return
+  }
+  uni.navigateTo({
+    url: path,
+    fail: () => toast('任务入口尚未接通'),
+  })
+}
+
+async function doAction() {
+  const current = item.value
+  if (!current || current.action_mode === 'done' || submitting.value) return
+  if (current.action_mode === 'go') {
+    openActionPath(current.action_path, current.action_tab)
     return
   }
   submitting.value = true
-  hashError.value = ''
   try {
-    const data = await consumerApi.tasks.submit(taskId.value, {
-      idempotency_key: `ui-${Date.now()}`,
-      evidence_hash: hash,
-    })
-    toast(data?.replayed ? '已提交（幂等重放）' : '证据已提交（未核验）')
-    evidenceHash.value = ''
+    const data = await consumerApi.tasks.complete(taskId.value)
+    toast(data?.replayed ? '今日奖励已领取' : '任务已完成，消费值已入账')
     await reload()
   } catch (err) {
-    const code = err?.code || err?.message || ''
-    toast(code === 'CAPABILITY_DISABLED' ? '提交能力暂未开放' : (err?.message || '提交失败'))
+    toast(err?.message || '领取失败')
+    await reload()
   } finally {
     submitting.value = false
   }
@@ -275,7 +289,7 @@ async function doAction() {
 
 function openRecords() {
   uni.navigateTo({
-    url: payload.value?.records_path || '/pages/task-records/index',
+    url: '/pages/task-records/index',
     fail: () => toast('完成记录尚未接通'),
   })
 }
@@ -302,6 +316,10 @@ onLoad((query) => {
     return
   }
   reload()
+})
+
+onShow(() => {
+  if (loadedOnce.value && taskId.value) reload()
 })
 </script>
 

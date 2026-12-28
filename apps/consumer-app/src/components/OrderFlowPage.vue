@@ -26,7 +26,7 @@
      <view class="line"><text>{{o.merchant_name}} · {{o.store_name}}</text><text class="order-status">{{o.status}}</text></view>
      <view class="line"><text>订单号</text><text>{{o.public_id}}</text></view>
      <view class="line"><text>{{o.item_count}} 件商品</text><text class="price">¥{{o.total_amount}}</text></view>
-     <view class="line"><text>创建时间</text><text>{{o.created_at}}</text></view>
+     <view class="line"><text>创建时间</text><text>{{ formatDisplayTime(o.created_at) }}</text></view>
     </HomeButton>
    </template>
    <template v-else-if="mode==='order'">
@@ -35,7 +35,7 @@
     <view v-else-if="orderError" class="card state-card" role="status"><text>{{orderError}}</text><HomeButton class="outline" @click="loadOrder">重试</HomeButton></view>
     <template v-else-if="orderRecord">
      <view class="status"><text class="strong">{{orderRecord.status}}</text><text>订单号：{{orderRecord.public_id}}</text><text>{{orderRecord.merchant_name}} · {{orderRecord.store_name}}</text></view>
-     <view class="card"><text class="strong">订单商品</text><view v-if="!orderItems.length" class="empty-items">订单暂无商品明细。</view><view v-for="(item,index) in orderItems" :key="index" class="order-item"><text class="strong">{{item.sku_name_snapshot}}</text><text>数量：{{item.quantity}}</text><text>下单单价：¥{{item.unit_price}}</text></view><view class="line"><text>订单金额</text><text class="price">¥{{orderRecord.total_amount}}</text></view><view class="line"><text>创建时间</text><text>{{orderRecord.created_at}}</text></view></view>
+     <view class="card"><text class="strong">订单商品</text><view v-if="!orderItems.length" class="empty-items">订单暂无商品明细。</view><view v-for="(item,index) in orderItems" :key="index" class="order-item"><text class="strong">{{item.sku_name_snapshot}}</text><text>数量：{{item.quantity}}</text><text>下单单价：¥{{item.unit_price}}</text></view><view class="line"><text>订单金额</text><text class="price">¥{{orderRecord.total_amount}}</text></view><view class="line"><text>创建时间</text><text>{{ formatDisplayTime(orderRecord.created_at) }}</text></view></view>
     </template>
    </template>
    <template v-else>
@@ -56,6 +56,7 @@ import HomeIcon from './HomeIcon.vue'
 import { assetUrl } from '../utils/assets.js'
 import { consumerApi } from '../api/consumer.js'
 import { getConsumerToken } from '../api/client.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 const props=defineProps({mode:{type:String,required:true}})
 const demoApple=assetUrl('static/demo/apple.jpg')
 const titles={confirm:'确认订单',pay:'支付订单',result:'支付结果',orders:'我的订单',order:'订单详情',after:'申请售后'}

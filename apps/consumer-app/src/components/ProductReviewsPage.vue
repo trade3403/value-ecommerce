@@ -80,7 +80,7 @@
             <view class="rv-head-main">
               <view class="rv-head-top">
                 <text class="rv-nickname">{{ item.nickname || '匿名用户' }}</text>
-                <text class="rv-date">{{ item.display_date || item.created_at || '' }}</text>
+                <text class="rv-date">{{ item.display_date || formatDisplayDate(item.created_at, '') }}</text>
               </view>
               <view class="rv-head-stars" aria-label="评分">
                 <image
@@ -145,6 +145,7 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
+import { formatDisplayDate } from '../utils/display-labels.js'
 
 const productId = ref('')
 const forceUnavailable = ref(false)

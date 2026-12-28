@@ -261,6 +261,14 @@ const API_ERROR = {
   NOTHING_TO_RELEASE: '当前消费值不足，暂时无法释放消费券',
   INSUFFICIENT_VOUCHER: '消费券余额不足',
   CAPABILITY_DISABLED: '这项服务暂未开放',
+  RULE_NOT_CONFIGURED: '礼包奖励规则尚未确认，当前不开放领取',
+  IDENTITY_COLLECTION_DISABLED: '实名认证采集通道未开放',
+  SELF_INVITE: '不能邀请自己',
+  ALREADY_BOUND: '已绑定邀请关系，不能重复绑定',
+  INVITE_NOT_FOUND: '邀请码不存在',
+  INVITE_CYCLE: '不能形成循环邀请',
+  INVALID_CODE: '邀请码格式不正确',
+  GIFT_PUBLISH_BLOCKED: '礼包奖励规则尚未确认，当前不能发布或入账',
   UNAUTHENTICATED: '请重新登录',
   INVALID_REQUEST: '请求不正确，请稍后重试',
   SERVICE_UNAVAILABLE: '服务暂时不可用，请稍后重试',
@@ -354,23 +362,46 @@ export function currencyAmountLabel(amount, currency) {
   return `${value}`
 }
 
+function padTime(n) {
+  return String(n).padStart(2, '0')
+}
+
+function beijingClock(ms) {
+  const d = new Date(ms + 8 * 60 * 60 * 1000)
+  return `${d.getUTCFullYear()}-${padTime(d.getUTCMonth() + 1)}-${padTime(d.getUTCDate())} ${padTime(d.getUTCHours())}:${padTime(d.getUTCMinutes())}`
+}
+
+function storedTimeMs(raw) {
+  const naive = raw.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.\d{1,6})?$/)
+  if (naive) {
+    const ms = Date.parse(`${naive[1]}T${naive[2]}Z`)
+    return Number.isNaN(ms) ? null : ms
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    const ms = Date.parse(raw)
+    return Number.isNaN(ms) ? null : ms
+  }
+  return null
+}
+
 /**
- * 带时区的 ISO（…Z / +08:00）转设备本地时间；无时区字符串仅规整格式。
- * 2026-12-08T02:20:00Z → 2026-12-08 10:20（东八区）
+ * 库内 UTC 时间显示为北京时间。
+ * 无时区的 DATETIME 按 UTC 解释；已带 Z / 偏移的 ISO 先解析再转东八区。
+ * 仅到分钟、不含秒的字符串视为已经格式化的展示值，避免二次换算。
  */
 export function formatDisplayTime(value, empty = '—') {
   if (value == null || value === '') return empty
   const raw = String(value).trim()
-  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(raw) && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
-    const d = new Date(raw)
-    if (!Number.isNaN(d.getTime())) {
-      const pad = (n) => String(n).padStart(2, '0')
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-    }
-  }
-  const matched = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
-  if (matched) return `${matched[1]}-${matched[2]}-${matched[3]} ${matched[4]}:${matched[5]}`
-  return raw
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(raw)) return raw
+  const ms = storedTimeMs(raw)
+  if (ms == null) return raw
+  return beijingClock(ms)
+}
+
+export function formatDisplayDate(value, empty = '') {
+  const time = formatDisplayTime(value, '')
+  return time ? time.slice(0, 10) : empty
 }
 
 /** 演示夹具编号不对客户展示；正式编号过长时折叠中间 */

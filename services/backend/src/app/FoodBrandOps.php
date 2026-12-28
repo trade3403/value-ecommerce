@@ -78,8 +78,12 @@ final class FoodBrandOps
             $args[] = $category;
         }
         if ($keyword !== '') {
-            $where[] = '(b.title LIKE ? OR b.description LIKE ?)';
+            $where[] = '(b.title LIKE ? OR b.description LIKE ? OR EXISTS (
+                SELECT 1 FROM food_menu_items m
+                WHERE m.brand_id=b.id AND m.state=\'published\' AND m.title LIKE ?
+            ))';
             $like = '%'.$keyword.'%';
+            $args[] = $like;
             $args[] = $like;
             $args[] = $like;
         }
@@ -88,12 +92,21 @@ final class FoodBrandOps
         $offset = ($page - 1) * $size;
         $rows = self::q(
             $db,
-            'SELECT b.public_id, b.category_code AS category_id, b.title, b.description
-             FROM food_brands b WHERE '.$sqlWhere.' ORDER BY b.id DESC LIMIT '.$size.' OFFSET '.$offset,
+            'SELECT b.public_id, b.category_code AS category_id, b.title, b.description, b.cover_object_key,
+                    (SELECT MIN(m.price_cents) FROM food_menu_items m WHERE m.brand_id=b.id AND m.state=\'published\') AS min_price_cents
+             FROM food_brands b WHERE '.$sqlWhere.' ORDER BY b.published_at DESC, b.id DESC LIMIT '.$size.' OFFSET '.$offset,
             $args
         )->fetchAll(PDO::FETCH_ASSOC);
         $items = [];
         foreach ($rows as $row) {
+            $coverKey = is_string($row['cover_object_key'] ?? null) ? $row['cover_object_key'] : '';
+            $minCents = $row['min_price_cents'];
+            $priceNote = '价格以页面为准';
+            $priceDisplay = null;
+            if ($minCents !== null && $minCents !== '') {
+                $priceDisplay = sprintf('%d.%02d', intdiv((int)$minCents, 100), ((int)$minCents) % 100);
+                $priceNote = '¥'.$priceDisplay.' 起';
+            }
             $items[] = [
                 'public_id' => $row['public_id'],
                 'category_id' => $row['category_id'],
@@ -101,8 +114,10 @@ final class FoodBrandOps
                 'description' => $row['description'] ?? '',
                 'distance_label' => '',
                 'distance_authorized' => false,
-                'price_note' => '菜单价格见品牌详情',
-                'cover_url' => '',
+                'price_note' => $priceNote,
+                'price_display' => $priceDisplay,
+                'cover_object_key' => $coverKey,
+                'cover_url' => self::publicCoverUrl($coverKey) ?: '',
                 'menu' => ['available' => $cfg['trade_mode'] === 'order', 'blocked_reason' => $cfg['trade_mode'] === 'order' ? null : '当前为仅浏览', 'path' => ''],
                 'brand' => ['available' => true, 'path' => ''],
                 'preview' => false,
@@ -113,8 +128,8 @@ final class FoodBrandOps
             'categories' => self::categories()['items'],
             'banner' => [
                 'title' => '精选餐厅美食',
-                'subtitle' => '后台发布品牌与菜单 · 可点餐下单',
-                'image_url' => '',
+                'subtitle' => '多样选择 · 轻松点餐',
+                'image_url' => '/static/home/food.webp',
                 'preview' => false,
             ],
             'category' => $category === '' ? 'all' : $category,
@@ -142,7 +157,7 @@ final class FoodBrandOps
         }
         $row = self::q(
             $db,
-            'SELECT CAST(id AS CHAR) AS id, public_id, category_code, title, description FROM food_brands WHERE public_id=? AND state=\'published\'',
+            'SELECT CAST(id AS CHAR) AS id, public_id, category_code, title, description, cover_object_key FROM food_brands WHERE public_id=? AND state=\'published\'',
             [$publicId]
         )->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
@@ -158,6 +173,7 @@ final class FoodBrandOps
         }
         unset($item);
         $canOrder = $cfg['trade_mode'] === 'order';
+        $coverKey = is_string($row['cover_object_key'] ?? null) ? $row['cover_object_key'] : '';
         return [
             'query_ok' => true,
             'preview' => false,
@@ -166,11 +182,13 @@ final class FoodBrandOps
                 'name' => $row['title'],
                 'name_display' => $row['title'],
                 'intro' => $row['description'] ?? '',
-                'intro_note' => $row['description'] ?: '后台发布的餐饮品牌',
+                'intro_note' => $row['description'] ?: '已发布的餐饮品牌',
                 'missing_note' => '',
+                'cover_object_key' => $coverKey,
+                'cover_url' => self::publicCoverUrl($coverKey) ?: '',
                 'channel_label' => '点餐',
-                'channel_value' => $canOrder ? '可下单' : '仅浏览',
-                'channel_hint' => '品牌与菜单由后台发布。',
+                'channel_value' => $canOrder ? '可提交点餐意向' : '仅浏览',
+                'channel_hint' => '提交后仅登记意向，不会直接扣款。',
                 'menu' => $menu,
                 'order_enabled' => $canOrder,
                 'order_label' => $canOrder ? '提交点餐' : '仅浏览',
@@ -196,7 +214,7 @@ final class FoodBrandOps
     {
         $brands = self::q(
             $db,
-            'SELECT CAST(id AS CHAR) AS id, public_id, category_code, title, description, state, published_at FROM food_brands ORDER BY id DESC LIMIT 100'
+            'SELECT CAST(id AS CHAR) AS id, public_id, category_code, title, description, cover_object_key, state, published_at FROM food_brands ORDER BY id DESC LIMIT 100'
         )->fetchAll(PDO::FETCH_ASSOC);
         $items = self::q(
             $db,
@@ -209,10 +227,20 @@ final class FoodBrandOps
     public static function saveBrand(PDO $db, int $actorId, array $body): array
     {
         $title = isset($body['title']) && is_string($body['title']) ? trim($body['title']) : '';
-        $desc = isset($body['description']) && is_string($body['description']) ? trim($body['description']) : '';
+        if (isset($body['description']) && !is_string($body['description'])) {
+            throw new InvalidArgumentException('INVALID_BRAND');
+        }
+        $desc = isset($body['description']) ? trim($body['description']) : '';
+        if (mb_strlen($desc) > 500) {
+            throw new InvalidArgumentException('INVALID_BRAND');
+        }
         $cat = $body['category_code'] ?? 'burger';
+        $cover = array_key_exists('cover_object_key', $body) ? self::normalizeCoverKey($body['cover_object_key']) : null;
         if ($title === '' || mb_strlen($title) > 160 || !is_string($cat) || !preg_match('/^[a-z0-9_-]{1,32}$/D', $cat)) {
             throw new InvalidArgumentException('INVALID_BRAND');
+        }
+        if (isset($body['public_id']) && !is_string($body['public_id'])) {
+            throw new InvalidArgumentException('INVALID_PUBLIC_ID');
         }
         $publicId = isset($body['public_id']) && is_string($body['public_id']) && $body['public_id'] !== ''
             ? $body['public_id']
@@ -224,15 +252,23 @@ final class FoodBrandOps
         if ($exists === false) {
             self::q(
                 $db,
-                'INSERT INTO food_brands(public_id,category_code,title,description,state,published_at) VALUES (?,?,?,?,\'published\',UTC_TIMESTAMP())',
-                [$publicId, $cat, $title, $desc === '' ? null : $desc]
+                'INSERT INTO food_brands(public_id,category_code,title,description,cover_object_key,state,published_at) VALUES (?,?,?,?,?,\'published\',UTC_TIMESTAMP())',
+                [$publicId, $cat, $title, $desc === '' ? null : $desc, $cover]
             );
         } else {
-            self::q(
-                $db,
-                'UPDATE food_brands SET category_code=?, title=?, description=?, state=\'published\', published_at=COALESCE(published_at,UTC_TIMESTAMP()), updated_at=UTC_TIMESTAMP() WHERE public_id=?',
-                [$cat, $title, $desc === '' ? null : $desc, $publicId]
-            );
+            if (array_key_exists('cover_object_key', $body)) {
+                self::q(
+                    $db,
+                    'UPDATE food_brands SET category_code=?, title=?, description=?, cover_object_key=?, state=\'published\', published_at=COALESCE(published_at,UTC_TIMESTAMP()), updated_at=UTC_TIMESTAMP() WHERE public_id=?',
+                    [$cat, $title, $desc === '' ? null : $desc, $cover, $publicId]
+                );
+            } else {
+                self::q(
+                    $db,
+                    'UPDATE food_brands SET category_code=?, title=?, description=?, state=\'published\', published_at=COALESCE(published_at,UTC_TIMESTAMP()), updated_at=UTC_TIMESTAMP() WHERE public_id=?',
+                    [$cat, $title, $desc === '' ? null : $desc, $publicId]
+                );
+            }
         }
         return self::listCatalog($db);
     }
@@ -248,6 +284,9 @@ final class FoodBrandOps
         if (is_string($price) && preg_match('/^(0|[1-9][0-9]{0,10})$/D', $price)) {
             $cents = (int)$price;
         } elseif (is_int($price)) {
+            if ($price < 0 || $price > 99999999999) {
+                throw new InvalidArgumentException('INVALID_PRICE');
+            }
             $cents = $price;
         } else {
             throw new InvalidArgumentException('INVALID_PRICE');
@@ -271,22 +310,42 @@ final class FoodBrandOps
         if (!$cfg['enabled'] || $cfg['trade_mode'] !== 'order') {
             throw new DomainException('FOOD_ORDER_DISABLED');
         }
-        if (!preg_match('/^[a-z0-9_-]{1,80}$/D', $eventKey) || $qty < 1 || $qty > 99) {
+        if ($itemPublicId === '') $itemPublicId = null;
+        if (!preg_match('/^[a-z0-9_-]{1,80}$/D', $eventKey) || $qty < 1 || $qty > 99 || mb_strlen($note) > 255) {
             throw new InvalidArgumentException('INVALID_REQUEST');
         }
         $brand = self::q($db, 'SELECT id, title FROM food_brands WHERE public_id=? AND state=\'published\'', [$brandPublicId])->fetch(PDO::FETCH_ASSOC);
         if (!$brand) {
             throw new RuntimeException('NOT_FOUND');
         }
-        $prior = self::q($db, 'SELECT id, state FROM food_order_intents WHERE user_id=? AND event_key=?', [$userId, $eventKey])->fetch(PDO::FETCH_ASSOC);
+        if (is_string($itemPublicId) && $itemPublicId !== '') {
+            $menuHit = self::q(
+                $db,
+                'SELECT id FROM food_menu_items WHERE public_id=? AND brand_id=? AND state=\'published\'',
+                [$itemPublicId, (int)$brand['id']]
+            )->fetchColumn();
+            if ($menuHit === false) {
+                throw new RuntimeException('NOT_FOUND');
+            }
+        }
+        $prior = self::q($db, 'SELECT id, state,brand_id,item_public_id,quantity,note FROM food_order_intents WHERE user_id=? AND event_key=?', [$userId, $eventKey])->fetch(PDO::FETCH_ASSOC);
         if ($prior) {
+            if ((string)$prior['brand_id'] !== (string)$brand['id'] || ($prior['item_public_id'] ?? null) !== $itemPublicId || (int)$prior['quantity'] !== $qty || (string)($prior['note'] ?? '') !== $note) {
+                throw new \DomainException('IDEMPOTENCY_CONFLICT');
+            }
             return ['ordered' => true, 'replayed' => true, 'intent_id' => (string)$prior['id'], 'title' => $brand['title'], 'note' => '点餐意向已登记'];
         }
-        self::q(
-            $db,
-            'INSERT INTO food_order_intents(brand_id,user_id,event_key,item_public_id,quantity,state,note) VALUES (?,?,?,?,?,\'submitted\',?)',
-            [(int)$brand['id'], $userId, $eventKey, $itemPublicId, $qty, $note === '' ? null : $note]
-        );
+        try {
+            self::q(
+                $db,
+                'INSERT INTO food_order_intents(brand_id,user_id,event_key,item_public_id,quantity,state,note) VALUES (?,?,?,?,?,\'submitted\',?)',
+                [(int)$brand['id'], $userId, $eventKey, $itemPublicId, $qty, $note === '' ? null : $note]
+            );
+        } catch (\PDOException $e) {
+            if ((int)($e->errorInfo[1] ?? 0) !== 1062 || $db->inTransaction()) throw $e;
+            if (!self::q($db, 'SELECT id FROM food_order_intents WHERE user_id=? AND event_key=?', [$userId, $eventKey])->fetchColumn()) throw $e;
+            return self::order($db, $userId, $brandPublicId, $eventKey, $itemPublicId, $qty, $note);
+        }
         return [
             'ordered' => true,
             'replayed' => false,
@@ -294,6 +353,102 @@ final class FoodBrandOps
             'title' => $brand['title'],
             'note' => '点餐意向已登记，待门店确认。',
         ];
+    }
+
+
+
+    public static function listAdminIntents(
+        PDO $db, int $page, int $size
+    ): array {
+        if ($page < 1 || $page > 10000
+            || $size < 1 || $size > 100) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $total = (int)self::q(
+            $db,
+            'SELECT COUNT(*) FROM food_order_intents'
+        )->fetchColumn();
+
+        $offset = ($page - 1) * $size;
+
+        $rows = self::q(
+            $db,
+            'SELECT CAST(i.id AS CHAR) AS intent_id, CAST(i.user_id AS CHAR) AS user_id, b.public_id AS brand_public_id, b.title AS current_title, i.item_public_id,i.quantity, i.state,i.created_at FROM food_order_intents i JOIN food_brands b ON b.id=i.brand_id ORDER BY i.created_at DESC, i.id DESC LIMIT '
+                .$size.' OFFSET '.$offset
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'items'=>$rows,
+            'page'=>$page,
+            'page_size'=>$size,
+            'total'=>$total,
+            'has_more'=>($page*$size)<$total
+        ];
+    }
+
+    public static function listIntents(
+        PDO $db, int $userId, int $page, int $size
+    ): array {
+        if ($userId < 1 || $page < 1 || $page > 10000
+            || $size < 1 || $size > 100) {
+            throw new InvalidArgumentException('INVALID_REQUEST');
+        }
+
+        $total = (int)self::q(
+            $db,
+            'SELECT COUNT(*) FROM food_order_intents WHERE user_id=?',
+            [$userId]
+        )->fetchColumn();
+
+        $offset = ($page - 1) * $size;
+
+        $rows = self::q(
+            $db,
+            'SELECT CAST(i.id AS CHAR) AS intent_id, b.public_id AS brand_public_id, b.title AS current_title, i.item_public_id,i.quantity, i.state,i.note,i.created_at FROM food_order_intents i JOIN food_brands b ON b.id=i.brand_id WHERE i.user_id=? ORDER BY i.id DESC LIMIT '.$size.' OFFSET '.$offset,
+            [$userId]
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'items'=>$rows,
+            'page'=>$page,
+            'page_size'=>$size,
+            'total'=>$total,
+            'has_more'=>($page*$size)<$total
+        ];
+    }
+
+    public static function publicCoverUrl(mixed $key): ?string
+    {
+        if (!is_string($key)) {
+            return null;
+        }
+        $key = trim($key);
+        if ($key === '') {
+            return null;
+        }
+        if (preg_match('#\A/?(static/(?:home|food)/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp))\z#D', $key, $m)) {
+            return '/'.$m[1];
+        }
+        return null;
+    }
+
+    public static function normalizeCoverKey(mixed $key): ?string
+    {
+        if ($key === null || $key === '') {
+            return null;
+        }
+        if (!is_string($key)) {
+            throw new InvalidArgumentException('INVALID_COVER');
+        }
+        $key = trim($key);
+        if ($key === '') {
+            return null;
+        }
+        if (preg_match('#\A/?(static/(?:home|food)/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp))\z#D', $key, $m)) {
+            return $m[1];
+        }
+        throw new InvalidArgumentException('INVALID_COVER');
     }
 
     private static function bool01(mixed $v): int

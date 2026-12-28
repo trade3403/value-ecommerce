@@ -76,7 +76,7 @@
               <view class="cs-copy">
                 <view class="cs-row">
                   <text class="cs-name">私信会话</text>
-                  <text class="cs-time">{{ item.joined_at || item.created_at || '' }}</text>
+                  <text class="cs-time">{{ formatDisplayTime(item.joined_at || item.created_at, '') }}</text>
                 </view>
                 <view class="cs-summary-row">
                   <text class="cs-summary">{{ item.public_id }}</text>
@@ -123,6 +123,7 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { classifyApiError } from '../utils/global-state.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 /**
  * B11-03 / C07-1：本人私信会话。

@@ -200,18 +200,29 @@ final class EngagementConfig
         self::requireSchema($db);
         $total = (int)self::q($db, 'SELECT COUNT(*) FROM task_definitions')->fetchColumn();
         $offset = ($page - 1) * $size;
+        require_once __DIR__.'/DailyTaskCompletion.php';
+        $hasRules = DailyTaskCompletion::schemaReady($db);
+        $ruleJoin = $hasRules
+            ? ' LEFT JOIN task_completion_rules r ON r.task_id=t.id'
+            : '';
+        $ruleFields = $hasRules
+            ? ', r.target_count, CAST(r.specified_video_id AS CHAR) AS specified_video_id'
+            : ', NULL AS target_count, NULL AS specified_video_id';
         $rows = self::q(
             $db,
             'SELECT CAST(t.id AS CHAR) AS id, t.task_key, t.kind, t.title, t.state,
-                    c.reward_units, c.updated_at
+                    c.reward_units, c.updated_at'.$ruleFields.'
              FROM task_definitions t
-             LEFT JOIN task_reward_configs c ON c.task_id=t.id
+             LEFT JOIN task_reward_configs c ON c.task_id=t.id'.$ruleJoin.'
              ORDER BY t.id LIMIT '.$size.' OFFSET '.$offset
         )->fetchAll();
         foreach ($rows as &$row) {
             $configured = $row['reward_units'] !== null;
             $row['configured'] = $configured;
             $row['reward_units'] = $configured ? (string)$row['reward_units'] : null;
+            $row['target_count'] = $row['target_count'] !== null ? (string)$row['target_count'] : '1';
+            $row['specified_video_id'] = $row['specified_video_id'] !== null && $row['specified_video_id'] !== ''
+                ? (string)$row['specified_video_id'] : null;
             $row['credit_executable'] = self::creditExecutable();
         }
         unset($row);
@@ -230,12 +241,20 @@ final class EngagementConfig
         if (!preg_match('/^[1-9][0-9]{0,19}$/D', $taskId)) {
             throw new InvalidArgumentException('INVALID_TASK');
         }
+        require_once __DIR__.'/DailyTaskCompletion.php';
+        $hasRules = DailyTaskCompletion::schemaReady($db);
+        $ruleJoin = $hasRules
+            ? ' LEFT JOIN task_completion_rules r ON r.task_id=t.id'
+            : '';
+        $ruleFields = $hasRules
+            ? ', r.target_count, CAST(r.specified_video_id AS CHAR) AS specified_video_id'
+            : ', NULL AS target_count, NULL AS specified_video_id';
         $row = self::q(
             $db,
             'SELECT CAST(t.id AS CHAR) AS id, t.task_key, t.kind, t.title, t.state,
-                    c.reward_units, c.updated_at
+                    c.reward_units, c.updated_at'.$ruleFields.'
              FROM task_definitions t
-             LEFT JOIN task_reward_configs c ON c.task_id=t.id
+             LEFT JOIN task_reward_configs c ON c.task_id=t.id'.$ruleJoin.'
              WHERE t.id=?',
             [$taskId]
         )->fetch();
@@ -245,12 +264,23 @@ final class EngagementConfig
         $configured = $row['reward_units'] !== null;
         $row['configured'] = $configured;
         $row['reward_units'] = $configured ? (string)$row['reward_units'] : null;
+        $row['target_count'] = $row['target_count'] !== null ? (string)$row['target_count'] : '1';
+        $row['specified_video_id'] = $row['specified_video_id'] !== null && $row['specified_video_id'] !== ''
+            ? (string)$row['specified_video_id'] : null;
         $row['credit_executable'] = self::creditExecutable();
         return $row;
     }
 
-    public static function saveTask(PDO $db, int $actor, string $taskId, int $rewardUnits): array
-    {
+    public static function saveTask(
+        PDO $db,
+        int $actor,
+        string $taskId,
+        int $rewardUnits,
+        ?int $targetCount = null,
+        ?string $specifiedVideoId = null,
+        bool $updateVideo = false,
+        ?string $state = null
+    ): array {
         self::requireSchema($db);
         if (!preg_match('/^[1-9][0-9]{0,19}$/D', $taskId)) {
             throw new InvalidArgumentException('INVALID_TASK');
@@ -258,10 +288,11 @@ final class EngagementConfig
         if ($rewardUnits < 0 || $rewardUnits > self::MAX_UNITS) {
             throw new InvalidArgumentException('INVALID_UNITS');
         }
+        require_once __DIR__.'/DailyTaskCompletion.php';
         $db->beginTransaction();
         try {
-            $exists = self::q($db, 'SELECT id FROM task_definitions WHERE id=? FOR UPDATE', [$taskId])->fetchColumn();
-            if ($exists === false) {
+            $task = self::q($db, 'SELECT id, kind FROM task_definitions WHERE id=? FOR UPDATE', [$taskId])->fetch(PDO::FETCH_ASSOC);
+            if ($task === false) {
                 throw new RuntimeException('NOT_FOUND');
             }
             self::q(
@@ -271,6 +302,19 @@ final class EngagementConfig
                  ON DUPLICATE KEY UPDATE reward_units=VALUES(reward_units), actor_user_id=VALUES(actor_user_id)',
                 [$taskId, $rewardUnits, $actor]
             );
+            if ($state !== null) {
+                $state = DailyTaskCompletion::parseState($state);
+                self::q($db, 'UPDATE task_definitions SET state=? WHERE id=?', [$state, $taskId]);
+            }
+            if (DailyTaskCompletion::isActionKind((string)$task['kind']) && DailyTaskCompletion::schemaReady($db)) {
+                $current = DailyTaskCompletion::rule($db, $taskId);
+                $target = $targetCount ?? (int)$current['target_count'];
+                $video = $updateVideo ? $specifiedVideoId : $current['specified_video_id'];
+                if ((string)$task['kind'] !== 'video') {
+                    $video = null;
+                }
+                DailyTaskCompletion::saveRule($db, $actor, $taskId, $target, $video);
+            }
             $db->commit();
         } catch (\Throwable $e) {
             if ($db->inTransaction()) {
@@ -391,10 +435,35 @@ final class EngagementConfig
         if ($text === '') {
             return null;
         }
-        if (mb_strlen($text) > 255) {
+        if (mb_strlen($text) > 1000) {
             throw new InvalidArgumentException('INVALID_DESCRIPTION');
         }
         return $text;
+    }
+
+    public static function parseGiftCover(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (!is_string($value)) {
+            throw new InvalidArgumentException('INVALID_COVER');
+        }
+        require_once __DIR__.'/CatalogImageUpload.php';
+        if (!CatalogImageUpload::validObjectKey($value)) {
+            throw new InvalidArgumentException('INVALID_COVER');
+        }
+        return $value;
+    }
+
+    public static function newGiftKey(): string
+    {
+        return 'g'.bin2hex(random_bytes(8));
+    }
+
+    public static function requireGiftCoverSchema(PDO $db): void
+    {
+        self::requireGiftSchema($db);
     }
 
     private static function requireGiftSchema(PDO $db): void
@@ -402,9 +471,14 @@ final class EngagementConfig
         $found = self::q(
             $db,
             "SELECT COUNT(*) FROM information_schema.columns
-             WHERE table_schema=DATABASE() AND table_name='gift_packages' AND column_name='reward_kind'"
+             WHERE table_schema=DATABASE() AND table_name='gift_packages' AND column_name IN ('reward_kind','cover_object_key')"
         )->fetchColumn();
-        if ((int)$found !== 1) {
+        $table = self::q(
+            $db,
+            "SELECT COUNT(*) FROM information_schema.tables
+             WHERE table_schema=DATABASE() AND table_name='gift_image_assets'"
+        )->fetchColumn();
+        if ((int)$found !== 2 || (int)$table !== 1) {
             throw new RuntimeException('CONFIG_SCHEMA_MISSING');
         }
     }
@@ -421,14 +495,17 @@ final class EngagementConfig
             'gift_key' => $row['gift_key'],
             'title' => $row['title'],
             'description' => $row['description'],
+            'cover_object_key' => is_string($row['cover_object_key'] ?? null) && $row['cover_object_key'] !== ''
+                ? $row['cover_object_key']
+                : null,
             'reward_kind' => $kind,
             'reward_kind_label' => $label,
             'reward_units' => (string)$row['reward_units'],
             'state' => $row['state'],
             'physical' => false,
             'updated_at' => $row['updated_at'],
-            'credit_executable' => self::creditExecutable(),
-            'note' => '礼包仅发放数字权益（消费值/消费券），由后台发布具体内容；不做实物发货。',
+            'credit_executable' => false,
+            'note' => '免费数字礼包规则已废弃。奖励内容、数量和发放条件确认前，不能发布或入账。',
         ];
     }
 
@@ -439,7 +516,7 @@ final class EngagementConfig
         $offset = ($page - 1) * $size;
         $rows = self::q(
             $db,
-            'SELECT CAST(id AS CHAR) AS id, gift_key, title, description, reward_kind,
+            'SELECT CAST(id AS CHAR) AS id, gift_key, title, description, cover_object_key, reward_kind,
                     CAST(reward_units AS CHAR) AS reward_units, state, updated_at
              FROM gift_packages
              ORDER BY id DESC
@@ -454,12 +531,12 @@ final class EngagementConfig
             'page' => $page,
             'page_size' => $size,
             'total' => $total,
-            'credit_executable' => self::creditExecutable(),
+            'credit_executable' => false,
             'reward_kinds' => [
                 ['value' => 'contribution', 'label' => '消费值'],
                 ['value' => 'voucher', 'label' => '消费券'],
             ],
-            'note' => '临时定论：礼包不做实物；后台发布标题、类型与数量后，用户领取即入账。',
+            'note' => '免费数字礼包规则已废弃。奖励内容、数量和发放条件确认前，不能发布或入账。',
         ];
     }
 
@@ -471,7 +548,7 @@ final class EngagementConfig
         }
         $row = self::q(
             $db,
-            'SELECT CAST(id AS CHAR) AS id, gift_key, title, description, reward_kind,
+            'SELECT CAST(id AS CHAR) AS id, gift_key, title, description, cover_object_key, reward_kind,
                     CAST(reward_units AS CHAR) AS reward_units, state, updated_at
              FROM gift_packages WHERE id=CAST(? AS UNSIGNED)',
             [$giftId]
@@ -491,22 +568,30 @@ final class EngagementConfig
         ?string $description,
         string $rewardKind,
         int $rewardUnits,
-        string $state
+        string $state,
+        ?string $coverObjectKey = null
     ): array {
         self::requireGiftSchema($db);
+        if ($state === 'published') {
+            throw new InvalidArgumentException('GIFT_PUBLISH_BLOCKED');
+        }
         if ($rewardUnits < 1 || $rewardUnits > self::MAX_UNITS) {
             throw new InvalidArgumentException('INVALID_UNITS');
         }
+        require_once __DIR__.'/CatalogImageUpload.php';
         $db->beginTransaction();
         try {
+            if ($coverObjectKey !== null) {
+                CatalogImageUpload::registeredGift($db, $coverObjectKey, true);
+            }
             if ($giftId === null || $giftId === '') {
                 self::q(
                     $db,
                     'INSERT INTO gift_packages(
-                        gift_key, title, description, reward_units, reward_kind, state,
+                        gift_key, title, description, cover_object_key, reward_units, reward_kind, state,
                         product_sku_id, fulfillment_note, actor_user_id
-                     ) VALUES (?,?,?,?,?,?,NULL,NULL,?)',
-                    [$giftKey, $title, $description, $rewardUnits, $rewardKind, $state, $actor]
+                     ) VALUES (?,?,?,?,?,?,?,NULL,NULL,?)',
+                    [$giftKey, $title, $description, $coverObjectKey, $rewardUnits, $rewardKind, $state, $actor]
                 );
                 $giftId = (string)(int)$db->lastInsertId();
             } else {
@@ -524,10 +609,10 @@ final class EngagementConfig
                 self::q(
                     $db,
                     'UPDATE gift_packages
-                     SET gift_key=?, title=?, description=?, reward_units=?, reward_kind=?, state=?,
+                     SET gift_key=?, title=?, description=?, cover_object_key=?, reward_units=?, reward_kind=?, state=?,
                          product_sku_id=NULL, fulfillment_note=NULL, actor_user_id=?
                      WHERE id=CAST(? AS UNSIGNED)',
-                    [$giftKey, $title, $description, $rewardUnits, $rewardKind, $state, $actor, $giftId]
+                    [$giftKey, $title, $description, $coverObjectKey, $rewardUnits, $rewardKind, $state, $actor, $giftId]
                 );
             }
             $db->commit();

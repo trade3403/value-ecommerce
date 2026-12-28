@@ -1,5 +1,20 @@
 # API 设计 V0.1（草案）
 
+## 2026-12-28 消费型礼包与会员大礼包接口（未提交）
+消费者 `GET /api/app/v1/gifts` 改为返回已上架礼包专区商品，字段复用商城封面、价格和礼包内容。`GET /api/app/v1/gifts/:id` 对礼包商品返回商城详情；历史数字礼包详情仍可查询。礼包商品领取返回 `RULE_NOT_CONFIGURED`，购买走原购物车、下单和支付接口。
+
+新增 `GET /api/app/v1/member-gift/progress`、邀请码、绑定、实名状态查询。实名申请返回 `IDENTITY_COLLECTION_DISABLED`。会员大礼包领取返回 `RULE_NOT_CONFIGURED`。
+
+后台新增 `/api/v1/admin/gift-zone/*`、`/api/v1/admin/member-gift/config` 和 `/api/v1/admin/identity-verifications`。保存奖励配置时强制 `grant_enabled=0`。历史 `gift-packages` 接口保留，发布仍被拒绝。
+
+## 2026-12-28 礼包专区接口方向纠正（未提交）
+消费者仍使用 `GET /api/app/v1/gifts`、`GET /api/app/v1/gifts/:id`、`GET /api/app/v1/gift-records` 和 `POST /api/app/v1/gifts/:id/claim`。列表只返回仍为 `published` 的礼包。未确认奖励规则期间，新领取返回 `RULE_NOT_CONFIGURED`；已下架且未领取返回 `NOT_FOUND`；已领取记录可按快照回放，不重复入账。未登录领取和记录仍为 401。
+
+后台 `POST /api/v1/admin/gift-packages/save` 在规则确认前拒绝 `state=published`，返回 `GIFT_PUBLISH_BLOCKED`。草稿和下架仍可保存。普通会员大礼包不得只凭注册、登录、点击分享或邀请注册发放；任意消费、实名认证、分享 3 人消费须由后端同时核验，当前实名和邀请消费核验尚未具备，因此不开放发放接口。消费型礼包继续走商品、SKU、订单和支付接口，礼包专区比例未确认前不按 1:5 入账。
+
+## 2026-12-26 激励广告第三轮接口
+媒体播放改为先授权再按 Range 流式输出；无效 Range 不记有效访问。进度接口对相同心跳幂等。开始/恢复返回完整会话进度。正式投放仍受支付渠道门禁关闭。未登录或失效播放凭证返回 401。
+
 ## 2026-12-14 当前交付基准
 按 [V1.1交付路线](RELEASE_ROADMAP_V1.1.md) 优先真实目录、购物车、结算下单、支付回调、退款及履约；共享服务由A交付受测SHA/OpenAPI，C接入，Cursor按契约联调。外部生态后置，必要支付接口不延期。
 
@@ -9,7 +24,7 @@ ThinkPHP 8.1 API；前后端分离。统一 /api/v1；JSON；HTTPS；鉴权及�
 - 商家接口按服务端核实的 merchant_id 范围查询，用户不能越权传入其他商家。
 - 平台管理员 API 与商家 API 独立权限；默认拒绝。
 - 响应约定：data，错误 code/message/request_id；HTTP 401/403/422/429/500 语义明确。
-- 时间范围使用 from/to，UTC，金额使用十进制字符串；数量整数；指标定义和口径需在业务实现前确认。
+- 库内时间仍按 UTC 存储；用户可见时间与日期筛选按北京时间。金额使用十进制字符串；数量整数；指标定义和口径需在业务实现前确认。
 - 当前 UI 使用明确标注的固定演示数据；不连接假 API、不宣称已授权或已联调。
 - 后续实现身份认证、分页、幂等、审计、接口测试，按已批准需求逐项扩展。不得在公开契约写入客户保密规则。
 

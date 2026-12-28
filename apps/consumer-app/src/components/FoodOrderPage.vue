@@ -49,7 +49,14 @@
             <text class="fo-banner-title">{{ banner.title || '精选餐厅美食' }}</text>
             <text class="fo-banner-sub">{{ banner.subtitle || '多样选择 · 轻松点餐' }}</text>
           </view>
-          <view class="fo-banner-art" aria-hidden="true">
+          <image
+            v-if="bannerCover"
+            class="fo-banner-photo"
+            :src="bannerCover"
+            mode="aspectFill"
+            aria-hidden="true"
+          />
+          <view v-else class="fo-banner-art" aria-hidden="true">
             <image class="fo-banner-icon" :src="assetUrl('static/food/burger.svg')" mode="aspectFit" />
             <image class="fo-banner-icon small" :src="assetUrl('static/food/coffee.svg')" mode="aspectFit" />
             <image class="fo-banner-icon small" :src="assetUrl('static/food/salad.svg')" mode="aspectFit" />
@@ -66,7 +73,7 @@
           <text>{{ error }}</text>
           <HomeButton class="fo-retry" @click="reload">重试</HomeButton>
         </view>
-        <view v-else-if="!stores.length" class="fo-state">当前分类暂无餐厅</view>
+        <view v-else-if="!stores.length" class="fo-state">{{ keyword.trim() ? '没有找到相关餐厅或菜品' : '当前分类暂无餐厅' }}</view>
         <view v-else class="fo-list">
           <view
             v-for="item in stores"
@@ -75,9 +82,9 @@
           >
             <view class="fo-photo-wrap">
               <image
-                v-if="item.cover_url"
+                v-if="storeCover(item)"
                 class="fo-photo"
-                :src="resolveMedia(item.cover_url)"
+                :src="storeCover(item)"
                 mode="aspectFill"
               />
               <view v-else class="fo-photo fo-photo-fallback">
@@ -98,7 +105,7 @@
               <view class="fo-card-bottom">
                 <text class="fo-price">{{ item.price_note || '价格以页面为准' }}</text>
                 <HomeButton class="fo-menu" @click="openBrand(item)">
-                  品牌详情
+                  查看菜单
                   <image class="fo-menu-chevron" :src="assetUrl('static/food/chevron.svg')" mode="aspectFit" />
                 </HomeButton>
               </view>
@@ -125,20 +132,22 @@ import AppPageLayout from './AppPageLayout.vue'
 import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl, catalogMediaUrl } from '../utils/assets.js'
-import { customerDistanceLabel } from '../utils/display-labels.js'
+import { customerDistanceLabel, customerFacingDescription } from '../utils/display-labels.js'
 
 const DEFAULT_CATEGORIES = [
   { id: 'all', label: '全部', icon: 'cutlery' },
   { id: 'burger', label: '汉堡', icon: 'burger' },
   { id: 'coffee', label: '咖啡', icon: 'coffee' },
   { id: 'salad', label: '轻食', icon: 'salad' },
+  { id: 'noodles', label: '面食', icon: 'cutlery' },
 ]
 
 const keyword = ref('')
 const activeCategory = ref('all')
 const categories = ref(DEFAULT_CATEGORIES.map((item) => ({ ...item })))
 const stores = ref([])
-const banner = ref({ title: '精选餐厅美食', subtitle: '多样选择 · 轻松点餐' })
+const banner = ref({ title: '精选餐厅美食', subtitle: '多样选择 · 轻松点餐', image_url: '/static/home/food.webp' })
+const bannerCover = computed(() => storeCover(banner.value))
 const loading = ref(false)
 const loadingMore = ref(false)
 const error = ref('')
@@ -180,6 +189,16 @@ function resolveMedia(url) {
   return catalogMediaUrl(url)
 }
 
+function storeCover(item) {
+  if (item?.cover_url) return resolveMedia(item.cover_url)
+  if (item?.image_url) return resolveMedia(item.image_url)
+  const key = String(item?.cover_object_key || '')
+  if (/^\/?static\/(?:home|food)\/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$/.test(key)) {
+    return resolveMedia(key.startsWith('/') ? key : `/${key}`)
+  }
+  return ''
+}
+
 async function fetchPage(nextPage, { append = false } = {}) {
   const seq = ++requestSeq
   if (append) loadingMore.value = true
@@ -205,6 +224,7 @@ async function fetchPage(nextPage, { append = false } = {}) {
     }
     const mapped = data.items.map((item) => ({
       ...item,
+      description: customerFacingDescription(item.description),
       distance_label: customerDistanceLabel(item.distance_label, item.distance_authorized === true),
     }))
     stores.value = append ? stores.value.concat(mapped) : mapped
@@ -259,13 +279,13 @@ function openBrand(item) {
   }
   const brand = item?.brand
   if (brand && brand.available === false) {
-    toast(brand.blocked_reason || '品牌详情尚未接入')
+    toast(brand.blocked_reason || '菜单尚未接入')
     return
   }
   const path = brand?.path || `/pages/food-brand/index?id=${encodeURIComponent(id)}`
   uni.navigateTo({
     url: path,
-    fail: () => toast('品牌详情尚未接通'),
+    fail: () => toast('菜单尚未接通'),
   })
 }
 

@@ -44,6 +44,7 @@ final class ConsumerCatalogController
                 PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,
                 PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_TIMEOUT=>3,
             ]);
+            $db->exec("SET time_zone='+00:00'");
             $db->beginTransaction();
             $data=match($action){
                 'cover'=>ConsumerCatalogRead::cover($db,$query),
@@ -60,7 +61,11 @@ final class ConsumerCatalogController
                 'Cache-Control'=>'no-store','X-Content-Type-Options'=>'nosniff',
                 'Content-Disposition'=>'inline','Cross-Origin-Resource-Policy'=>'same-origin',
             ]);
-            if($action==='detail') self::coverPath($data);
+            if($action==='detail') {
+                self::coverPath($data);
+                require_once dirname(__DIR__).'/GiftZoneCommerce.php';
+                $data=\app\GiftZoneCommerce::attachCatalogDetail($db,$data);
+            }
             if(in_array($action,['list','search'],true)) foreach($data['items'] as &$item) self::coverPath($item);
             return json(['data'=>$data])->header(['Cache-Control'=>'no-store']);
         } catch(\InvalidArgumentException) {

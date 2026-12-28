@@ -1,3 +1,8 @@
+import RewardCampaignEditor from './reward-campaign-editor.jsx';
+import RewardCampaignFundingPanel from './reward-campaign-funding.jsx';
+import {
+ VideoCategorySelect,useVideoCategories
+} from './video-category-select.jsx';
 import {businessDialog} from "./business-dialog.mjs";
 import {VideoMaterialInput} from './video-material-picker.jsx';
 import {formatUtcTime,isTimeField} from './datetime.mjs';
@@ -31,6 +36,11 @@ async function sha256Hex(file){
 
 function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
  const [title,setTitle]=useState('');
+ // VE_VIDEO_CATEGORY_FORM
+ const [categoryId,setCategoryId]=useState('');
+ const [videoPurpose,setVideoPurpose]=useState('ordinary');
+
+ const categoryCatalog=useVideoCategories(token,onExpired);
 
  const sourceVersion=useRef(
    new URLSearchParams(
@@ -60,6 +70,10 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
      }
 
      setSourceInfo(item);
+     setVideoPurpose(item.video_purpose||'ordinary');
+     setCategoryId(previous=>
+       previous||String(item.category_id||'')
+     );
 
      setTitle(previous=>previous||item.title||'');
      setDescription(previous=>
@@ -140,6 +154,8 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
    const form=new FormData();
 
    form.append('version_id',id);
+   form.append('category_id',categoryId);
+    form.append('video_purpose',videoPurpose);
    form.append('description',description.trim());
 
    if(cover){
@@ -168,7 +184,9 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
      throw e;
    }
 
-   if(payload.data.description!==description.trim()
+   if(payload.data.video_purpose!==videoPurpose
+        ||String(payload.data.category_id)!==categoryId
+       ||payload.data.description!==description.trim()
       ||(cover&&payload.data.cover_saved!==true)){
      throw new Error('METADATA_NOT_CONFIRMED');
    }
@@ -215,9 +233,9 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
  },[token,page,onExpired]);
 
  useEffect(()=>{
-   onDirty?.(!!title||!!file||!!description||!!cover||busy);
+   onDirty?.(!!title||!!file||!!description||!!cover||!!categoryId||busy);
    return()=>onDirty?.(false);
- },[title,file,description,cover,busy,onDirty]);
+ },[title,file,description,cover,categoryId,busy,onDirty]);
 
  function choose(e){
    const f=e.target.files?.[0];
@@ -286,6 +304,14 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
  async function create(submitAfter=false){
    if(lock.current)return;
 
+   
+   if(categoryCatalog.loading
+       ||!categoryCatalog.rows.some(
+         row=>row.value===categoryId
+       )){
+     setError('请选择有效的视频分类');
+     return;
+   }
    if(!file||!title.trim()){
      setError('请填写标题并选择视频文件');
      return;
@@ -428,7 +454,7 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
    extra={<Button
      disabled={busy}
      onClick={async ()=>{
-       if((title||file)&&!(await businessDialog.leave('确定离开新增视频页面？已创建的草稿会保留。')))return;
+       if((title||file||categoryId)&&!(await businessDialog.leave('确定离开新增视频页面？已创建的草稿会保留。')))return;
        onDirty?.(false);
        onBack();
      }}
@@ -448,8 +474,8 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
      style={{marginBottom:16}}
    />}
 
-   <div style={{
-     maxWidth:1000,
+   <div className="merchant-video-form" style={{
+     maxWidth:'100%',
      display:'grid',
      gap:20,
      paddingBottom:24
@@ -480,6 +506,36 @@ function VideoCreate({token,onExpired,onDirty,onBusy,onBack,onCreated}){
          style={{marginTop:8}}
        />
      </label>
+
+     
+      <label>
+        视频用途
+        <Select
+          aria-label="视频用途"
+          value={videoPurpose}
+          disabled={busy}
+          onChange={setVideoPurpose}
+          style={{width:'100%',marginTop:8}}
+          options={[
+            {value:'ordinary',label:'普通短视频'},
+            {value:'reward',label:'激励视频'}
+          ]}
+        />
+      </label>
+      {videoPurpose==='reward'&&
+        <Alert
+          type="info"
+          showIcon
+          message="激励视频需经平台审核，奖励投放开放后方可进入激励专区。"
+        />
+      }
+<VideoCategorySelect
+       catalog={categoryCatalog}
+       value={categoryId}
+       onChange={setCategoryId}
+       disabled={busy}
+     />
+
 
      <label>
        视频简介（选填）
@@ -772,10 +828,127 @@ const go=useCallback((next,replace=false,reset=false)=>{
 }
 
 
+function MerchantRewardStatistics({data,loading}){
+ const metrics=[
+   ['total','激励视频总数'],
+   ['uploaded','已上传素材'],
+   ['draft','待提交审核'],
+   ['pending_review','待平台审核'],
+   ['rejected','审核未通过'],
+   ['awaiting_configuration','待配置投放'],
+   ['unavailable','当前不可投放']
+ ];
+
+ const valid=Boolean(
+   data &&
+   data.scope==='latest_reward_versions' &&
+   metrics.every(([key])=>
+     Number.isSafeInteger(data[key]) &&
+     data[key]>=0
+   ) &&
+   data.uploaded<=data.total &&
+   data.total===data.draft+
+     data.pending_review+
+     data.rejected+
+     data.awaiting_configuration+
+     data.unavailable
+ );
+
+ return <Card
+   size="small"
+   title="激励视频管理统计"
+   style={{marginBottom:16}}
+ >
+   {loading?<Spin/>:
+     !valid?<Alert
+       type="warning"
+       showIcon
+       message="激励视频统计暂不可用"
+       description="请刷新视频列表后重试。"
+     />:
+     <>
+       <div style={{
+         display:'grid',
+         gridTemplateColumns:
+           'repeat(auto-fit,minmax(145px,1fr))',
+         gap:12
+       }}>
+         {metrics.map(([key,label])=>
+           <div key={key} style={{
+             border:'1px solid #f0f0f0',
+             borderRadius:8,
+             padding:16,
+             background:'#fff',
+             minWidth:0
+           }}>
+             <div style={{
+               color:'#595959',
+               fontSize:13,
+               marginBottom:8
+             }}>{label}</div>
+             <div style={{
+               fontSize:26,
+               fontWeight:600,
+               color:key==='awaiting_configuration'
+                 ?'#ad6800':'#262626',
+               overflowWrap:'anywhere'
+             }}>
+               {data[key]}
+               <span style={{
+                 fontSize:13,
+                 fontWeight:400,
+                 color:'#666',
+                 marginLeft:6
+               }}>条</span>
+             </div>
+           </div>
+         )}
+       </div>
+
+       <div style={{
+         display:'grid',
+         gridTemplateColumns:
+           'repeat(auto-fit,minmax(180px,1fr))',
+         gap:12,
+         marginTop:16
+       }}>
+         {[
+           '消费者观看量',
+           '消费值奖励发放量',
+           '广告预算消耗'
+         ].map(label=>
+           <div key={label} style={{
+             padding:12,
+             background:'#fafafa',
+             borderRadius:8
+           }}>
+             <div style={{
+               color:'#595959',
+               marginBottom:8
+             }}>{label}</div>
+             <Tag>暂未开放</Tag>
+           </div>
+         )}
+       </div>
+
+       <Alert
+         type="info"
+         showIcon
+         style={{marginTop:16}}
+         message="当前仅统计本商家激励视频准备状态"
+         description="统计范围为每个视频的最新版本，不受下方列表分页及筛选影响。待配置投放不代表已通过媒体完整性核验。商家广告投放及奖励发放尚未开放。"
+       />
+     </>
+   }
+ </Card>;
+}
+
+
 function VideoList({
  route,token,onExpired,onOpen,onPage,onCreate,onFilter
 }){
  const [rows,setRows]=useState([]);
+ const [rewardStatistics,setRewardStatistics]=useState(null);
  const [busy,setBusy]=useState(true);
  const [error,setError]=useState('');
  const [total,setTotal]=useState(0);
@@ -808,6 +981,7 @@ function VideoList({
    setBusy(true);
    setError('');
    setRows([]);
+    setRewardStatistics(null);
    setTotal(0);
 
    const q=new URLSearchParams({
@@ -830,6 +1004,7 @@ function VideoList({
      }
 
      setRows(d.items);
+      setRewardStatistics(d.reward_statistics??null);
      setTotal(d.total);
 
    }).catch(e=>{
@@ -904,6 +1079,26 @@ function VideoList({
      render:(_,row)=>statusTag(businessStatus(row))
    },
    {
+      title:'视频用途',
+      dataIndex:'video_purpose',
+      width:110,
+      render:value=>value==='reward'
+        ?<Tag color="orange">激励视频</Tag>
+        :value==='ordinary'
+          ?'普通短视频':'未知'
+    },
+    {
+      title:'投放状态',
+      dataIndex:'delivery_label',
+      width:190,
+      render:(value,row)=>row.video_purpose==='reward'
+        ?<Tag color={
+          row.delivery_state==='awaiting_configuration'
+            ?'orange':'default'
+        }>{value||'待核查'}</Tag>
+        :'—'
+    },
+    {
      title:'审核状态',
      dataIndex:'review_state',
      width:120,
@@ -929,7 +1124,14 @@ function VideoList({
    }
  ];
 
- return <Card
+ return <>
+ {!audit&&<RewardCampaignFundingPanel
+   token={token}
+   onExpired={onExpired}
+   request={api}
+   confirmAction={message=>businessDialog.confirm(message)}
+ />}
+ <Card
    title={audit?'审核记录':'视频管理'}
    extra={<Space>
      {!audit&&<Button
@@ -995,7 +1197,12 @@ function VideoList({
      >重试</Button>}
    />}
 
-   <Table
+   {!audit&&<MerchantRewardStatistics
+      data={rewardStatistics}
+      loading={busy}
+    />}
+
+    <Table
      scroll={{x:950}}
      rowKey="id"
      loading={busy}
@@ -1054,7 +1261,8 @@ function VideoList({
        </select> 条
      </label>
    </Space>
- </Card>;
+ </Card>
+ </>;
 }
 
 
@@ -1318,6 +1526,12 @@ function DraftMetadataEditor({
  data,token,onExpired,onDirty,onBusy,onSaved
 }){
  const [editing,setEditing]=useState(false);
+ const [categoryId,setCategoryId]=useState(
+   String(data.category_id||'')
+ );
+ const [videoPurpose,setVideoPurpose]=useState(data.video_purpose||'ordinary');
+
+ const categoryCatalog=useVideoCategories(token,onExpired);
  const [title,setTitle]=useState(data.title||'');
  const [description,setDescription]=useState(data.description||'');
  const [cover,setCover]=useState(null);
@@ -1464,6 +1678,8 @@ function DraftMetadataEditor({
  }
 
  const changed=
+   videoPurpose!==(data.video_purpose||'ordinary')||
+   categoryId!==String(data.category_id||'')||
    title!==(data.title||'')||
    description!==(data.description||'')||
    !!cover||productsChanged||!!videoFile;
@@ -1491,6 +1707,8 @@ function DraftMetadataEditor({
  },[cover]);
 
  function open(){
+   setCategoryId(String(data.category_id||''));
+   setVideoPurpose(data.video_purpose||'ordinary');
    setProductIds(initialProducts);
    setProductOptions(
      (data.linked_products||[]).map(p=>({
@@ -1540,6 +1758,15 @@ function DraftMetadataEditor({
  async function save(){
    if(lock.current)return;
 
+   if(categoryCatalog.loading
+       ||!categoryCatalog.rows.some(
+         row=>row.value===categoryId
+       )){
+     setError('请选择有效的视频分类');
+     return;
+   }
+
+
    const name=title.trim();
    const intro=description.trim();
 
@@ -1562,6 +1789,8 @@ function DraftMetadataEditor({
      const body=new FormData();
 
      body.append('version_id',String(data.id));
+   body.append('category_id',categoryId);
+    body.append('video_purpose',videoPurpose);
      body.append('title',name);
      body.append('description',intro);
 
@@ -1604,7 +1833,9 @@ function DraftMetadataEditor({
        throw new Error('SAVE_NOT_CONFIRMED');
      }
 
-     if(result?.data?.title!==name
+     if(result?.data?.video_purpose!==videoPurpose
+          ||String(result?.data?.category_id)!==categoryId
+         ||result?.data?.title!==name
         ||result?.data?.description!==intro
         ||(cover&&result?.data?.cover_saved!==true)){
        throw new Error('SAVE_NOT_CONFIRMED');
@@ -1666,6 +1897,36 @@ function DraftMetadataEditor({
          style={{marginTop:8}}
        />
      </label>
+
+     
+      <label>
+        视频用途
+        <Select
+          aria-label="视频用途"
+          value={videoPurpose}
+          disabled={busy}
+          onChange={setVideoPurpose}
+          style={{width:'100%',marginTop:8}}
+          options={[
+            {value:'ordinary',label:'普通短视频'},
+            {value:'reward',label:'激励视频'}
+          ]}
+        />
+      </label>
+      {videoPurpose==='reward'&&
+        <Alert
+          type="info"
+          showIcon
+          message="激励视频需经平台审核，奖励投放开放后方可进入激励专区。"
+        />
+      }
+<VideoCategorySelect
+       catalog={categoryCatalog}
+       value={categoryId}
+       onChange={setCategoryId}
+       disabled={busy}
+     />
+
 
      <label>
        视频简介
@@ -1808,6 +2069,7 @@ function DraftMetadataEditor({
          style={{marginTop:12}}
          loading={busy}
          disabled={!videoFile||productsChanged
+            ||videoPurpose!==(data.video_purpose||'ordinary')
            ||title!==(data.title||'')
            ||description!==(data.description||'')
            ||!!cover}
@@ -1882,7 +2144,30 @@ function VideoDetail({id,token,onExpired,onDirty,onBusy,onBack}){
   <Alert type="info" showIcon style={{marginBottom:12}} message="视频提交审核后，须经平台审核及发布才能向消费者展示。"/>
   {notice&&<Alert type="success" showIcon style={{marginBottom:12}} message={notice}/>}
   {error&&<Alert type="error" showIcon style={{marginBottom:12}} message={error}/>}
-  {!data&&!error?<Spin/>:data&&<>
+  
+   {data?.video_purpose==='reward'&&
+     <div style={{marginBottom:16}}>
+       <RewardCampaignEditor
+         key={String(id)}
+         versionId={id}
+         title={data.title}
+         token={token}
+         onExpired={onExpired}
+         request={api}
+         confirmAction={message=>businessDialog.confirm(message)}
+       />
+     </div>
+   }
+   {data?.video_purpose==='reward'&&
+     <Alert
+       type="info"
+       showIcon
+       style={{marginBottom:16}}
+       message={data.delivery_label||'激励视频待核查'}
+       description="审核通过不等于已投放。广告预算及奖励规则开放前，不会发放商家激励视频奖励。"
+     />
+   }
+   {!data&&!error?<Spin/>:data&&<>
    <SavedVideoMedia
       key={data.id}
       data={data}
@@ -2024,7 +2309,25 @@ function VideoDetail({id,token,onExpired,onDirty,onBusy,onBack}){
       children:data.cover_saved?'已上传':'未上传'},
 
     {key:'version_state',label:'视频状态',children:label(data.version_state)},
-    {key:'review_state',label:'审核状态',children:label(data.review_state)},
+    {key:'purpose',label:'视频用途',
+      children:data.video_purpose==='reward'
+        ?'激励视频':data.video_purpose==='ordinary'
+        ?'普通短视频':'未知'},
+     {key:'rewardDelivery',label:'激励视频投放状态',
+      children:data.video_purpose==='reward'
+        ?(data.delivery_label||'待核查')
+        :'不适用'},
+     {key:'rewardMedia',label:'激励媒体核验',
+      children:data.video_purpose!=='reward'
+        ?'不适用'
+        :data.reward_media?.media_verified===true
+          ?'已核验，实际时长 '+(
+            data.reward_media.duration_ms/1000
+          ).toFixed(2)+' 秒'
+          :data.reward_media?.inspection_state==='unavailable'
+            ?'媒体暂不可用'
+            :'尚未完成核验'},
+     {key:'review_state',label:'审核状态',children:label(data.review_state)},
     {key:'asset',label:'已上传素材',children:data.asset_uploaded==='1'?'是':'否'},
     {key:'created',label:'创建时间',children:formatUtcTime(data.created_at)}
    ]}/>
@@ -2188,3 +2491,7 @@ function VideoDetail({id,token,onExpired,onDirty,onBusy,onBack}){
   </>}
  </Card>;
 }
+
+// VE_REWARD_DELIVERY_UI
+
+// VE_MERCHANT_REWARD_STATISTICS_UI

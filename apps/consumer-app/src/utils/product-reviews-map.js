@@ -1,3 +1,5 @@
+import { formatDisplayDate } from './display-labels.js'
+
 function text(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -21,7 +23,7 @@ export function adaptProductReviews(productId, data) {
       nickname: text(item.nickname) || '匿名用户',
       rating,
       content: text(item.content) || text(item.review_text),
-      display_date: published ? published.slice(0, 10) : '',
+      display_date: published ? formatDisplayDate(published) : '',
       spec_label: text(item.spec_label),
       images: Array.isArray(item.images) ? item.images : [],
     }

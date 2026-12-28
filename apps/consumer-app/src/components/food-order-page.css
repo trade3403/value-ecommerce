@@ -65,7 +65,8 @@
 
 .fo-search {
   margin: calc(var(--or) * 8) calc(var(--or) * 21) 0;
-  height: calc(var(--or) * 65);
+  min-height: 48px;
+  height: max(calc(var(--or) * 65), 48px);
   background: #fff;
   border-radius: calc(var(--or) * 33);
   display: flex;
@@ -91,8 +92,10 @@
 }
 
 .fo-search-btn {
-  width: calc(var(--or) * 127);
-  height: calc(var(--or) * 52);
+  width: max(calc(var(--or) * 127), 48px);
+  min-width: 48px;
+  min-height: 48px;
+  height: auto;
   border-radius: calc(var(--or) * 26);
   color: #fff;
   background: linear-gradient(110deg, #f82a30, #dc1016);
@@ -119,15 +122,18 @@
 }
 
 .fo-categories {
-  display: flex;
-  gap: calc(var(--or) * 16);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(48px, 1fr));
+  gap: calc(var(--or) * 8);
   margin-bottom: calc(var(--or) * 30);
 }
 
 .fo-category {
-  flex: 1;
-  min-width: 0;
-  height: calc(var(--or) * 61);
+  min-width: 48px;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  padding: 0 calc(var(--or) * 8);
   border-radius: calc(var(--or) * 31);
   background: #fceceb;
   color: #c71919;
@@ -189,6 +195,15 @@
   line-height: 1.35;
 }
 
+.fo-banner-photo {
+  position: relative;
+  z-index: 1;
+  width: calc(var(--or) * 220);
+  height: calc(var(--or) * 199);
+  flex-shrink: 0;
+  display: block;
+}
+
 .fo-banner-art {
   position: relative;
   z-index: 1;
@@ -245,7 +260,7 @@
 }
 
 .fo-retry {
-  min-height: calc(var(--or) * 72);
+  min-height: max(calc(var(--or) * 72), 48px);
   padding: 0 calc(var(--or) * 28);
   border-radius: calc(var(--or) * 36);
   background: #e60012;
@@ -335,16 +350,18 @@
 }
 
 .fo-price {
-  font-size: calc(var(--or) * 22);
-  color: #555;
+  font-size: calc(var(--or) * 24);
+  color: #c5221f;
+  font-weight: 700;
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .fo-menu {
-  width: calc(var(--or) * 161);
-  height: calc(var(--or) * 45);
+  width: max(calc(var(--or) * 161), 88px);
+  min-height: 48px;
+  height: auto;
   border-radius: calc(var(--or) * 23);
   background: linear-gradient(110deg, #f62c30, #df1016);
   color: #fff;

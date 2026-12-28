@@ -100,6 +100,13 @@
       }
     },
     {
+      "path": "pages/member-gift/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "会员大礼包"
+      }
+    },
+    {
       "path": "pages/support/index",
       "style": {
         "navigationStyle": "custom",

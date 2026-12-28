@@ -3,6 +3,8 @@
  * preview=true；不混淆订单/支付/退款/到账；未确认不得显示支付成功。
  */
 
+import { formatDisplayTime } from '../utils/display-labels.js'
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
@@ -162,11 +164,7 @@ const TXNS = [
 ]
 
 function formatTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return String(iso)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatDisplayTime(iso, '')
 }
 
 function projectListItem(row) {

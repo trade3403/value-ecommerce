@@ -58,6 +58,7 @@ Route::get('api/app/v1/stores/:id', static fn (\think\Request $r) => \app\consum
 Route::get('api/app/v1/videos', static fn (\think\Request $r) => \app\consumer\ConsumerPublishedVideoController::handle($r,'list'));
 Route::get('api/app/v1/videos/:id/products', static fn (\think\Request $r) => \app\consumer\ConsumerPublishedVideoController::handle($r,'products'))->pattern(['id'=>'[A-Za-z0-9_-]{1,128}']);
 Route::get('api/app/v1/videos/:id', static fn (\think\Request $r) => \app\consumer\ConsumerPublishedVideoController::handle($r,'detail'))->pattern(['id'=>'[A-Za-z0-9_-]{1,128}']);
+Route::get('api/app/v1/food/intents', static fn (\think\Request $r) => \app\consumer\ConsumerFoodController::intents($r));
 Route::get('api/app/v1/food/categories', static fn (\think\Request $request) => \app\consumer\ConsumerFoodController::categories($request));
 Route::get('api/app/v1/food/stores', static fn (\think\Request $request) => \app\consumer\ConsumerFoodController::stores($request));
 Route::get('api/app/v1/food/menu/:id', static fn (\think\Request $request) => \app\consumer\ConsumerFoodController::menu($request))->pattern(['id' => '[A-Za-z0-9_-]{1,128}']);
@@ -67,13 +68,34 @@ Route::post('api/app/v1/food/brands/:id/order', static fn (\think\Request $reque
 Route::get('api/app/v1/gifts', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::gifts($request));
 Route::get('api/app/v1/gifts/records', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::giftRecords($request));
 Route::post('api/app/v1/gifts/:id/claim', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::claimGift($request))->pattern(['id' => '[0-9]{1,20}']);
+Route::get('api/app/v1/gifts/:id/image', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::giftImage($request))->pattern(['id' => '[0-9]{1,20}']);
 Route::get('api/app/v1/gifts/:id', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::giftDetail($request))->pattern(['id' => '[A-Za-z0-9_-]{1,128}']);
+require_once dirname(__DIR__) . '/app/consumer/ConsumerMemberGiftController.php';
+Route::get('api/app/v1/member-gift/progress', static fn (\think\Request $request) => \app\consumer\ConsumerMemberGiftController::progress($request));
+Route::get('api/app/v1/member-gift/invite', static fn (\think\Request $request) => \app\consumer\ConsumerMemberGiftController::invite($request));
+Route::post('api/app/v1/member-gift/invite/bind', static fn (\think\Request $request) => \app\consumer\ConsumerMemberGiftController::bind($request));
+Route::get('api/app/v1/member-gift/identity', static fn (\think\Request $request) => \app\consumer\ConsumerMemberGiftController::identity($request));
+Route::post('api/app/v1/member-gift/identity/apply', static fn (\think\Request $request) => \app\consumer\ConsumerMemberGiftController::applyIdentity($request));
+Route::post('api/app/v1/member-gift/claim', static fn (\think\Request $request) => \app\consumer\ConsumerMemberGiftController::claim($request));
 Route::get('api/app/v1/reward-videos/catalog', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::rewardCatalog($request));
 Route::get('api/app/v1/reward-videos/records', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::rewardRecords($request));
 Route::get('api/app/v1/reward-videos/:key/content', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::rewardContent($request))->pattern(['key' => '[a-z0-9_-]{1,80}']);
+
+Route::post('api/app/v1/reward-videos/watch/start', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::startRewardWatch($request));
+Route::post('api/app/v1/reward-videos/watch/progress', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::progressRewardWatch($request));
+
 Route::post('api/app/v1/reward-videos/claim', static fn (\think\Request $request) => \app\consumer\ConsumerHomeExtrasController::claimRewardVideo($request));
+require_once dirname(__DIR__) . '/app/consumer/ConsumerRewardCampaignController.php';
+Route::get('api/app/v1/reward-campaigns/catalog', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::catalog($request));
+Route::get('api/app/v1/reward-campaigns/records', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::records($request));
+Route::get('api/app/v1/reward-campaigns/content', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::content($request));
+Route::post('api/app/v1/reward-campaigns/watch/start', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::start($request));
+Route::post('api/app/v1/reward-campaigns/watch/progress', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::progress($request));
+Route::post('api/app/v1/reward-campaigns/watch/cancel', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::cancel($request));
+Route::post('api/app/v1/reward-campaigns/claim', static fn (\think\Request $request) => \app\consumer\ConsumerRewardCampaignController::claim($request));
 require_once dirname(__DIR__) . '/app/LocalLifePublicRead.php';
 require_once dirname(__DIR__) . '/app/consumer/ConsumerLocalLifeController.php';
+Route::get('api/app/v1/local-life/intents', static fn (\think\Request $r) => \app\consumer\ConsumerLocalLifeController::intents($r));
 Route::get('api/app/v1/local-life/categories', static fn (\think\Request $r) => \app\consumer\ConsumerLocalLifeController::categories($r));
 Route::get('api/app/v1/local-life/services', static fn (\think\Request $r) => \app\consumer\ConsumerLocalLifeController::services($r));
 Route::get('api/app/v1/local-life/services/:id', static fn (\think\Request $r) => \app\consumer\ConsumerLocalLifeController::serviceDetail($r))->pattern(['id' => '[A-Za-z0-9_-]{8,32}']);
@@ -170,7 +192,15 @@ require_once dirname(__DIR__) . '/app/ConsumerTaskRead.php';
 require_once dirname(__DIR__) . '/app/consumer/ConsumerTaskController.php';
 Route::get('api/app/v1/tasks', static fn (\think\Request $r) => \app\consumer\ConsumerTaskController::handle($r,'list'));
 Route::get('api/app/v1/tasks/submissions', static fn (\think\Request $r) => \app\consumer\ConsumerTaskController::handle($r,'submissions'));
+Route::get('api/app/v1/tasks/completions', static fn (\think\Request $r) => \app\consumer\ConsumerTaskController::handle($r,'completions'));
 Route::post('api/app/v1/tasks/:id/submissions', static fn (\think\Request $r) => \app\consumer\ConsumerTaskController::submit($r))->pattern(['id'=>'[0-9]{1,20}']);
+Route::post('api/app/v1/tasks/:id/complete', static fn (\think\Request $r) => \app\consumer\ConsumerTaskController::complete($r))->pattern(['id'=>'[0-9]{1,20}']);
+require_once dirname(__DIR__) . '/app/consumer/ConsumerSigninController.php';
+
+Route::get('api/app/v1/tasks/:id/signin', static fn (\think\Request $r) => \app\consumer\ConsumerSigninController::handle($r,'status'))->pattern(['id'=>'[0-9]{1,20}']);
+
+Route::post('api/app/v1/tasks/:id/signin', static fn (\think\Request $r) => \app\consumer\ConsumerSigninController::handle($r,'signin'))->pattern(['id'=>'[0-9]{1,20}']);
+
 Route::get('api/app/v1/tasks/:id', static fn (\think\Request $r) => \app\consumer\ConsumerTaskController::handle($r,'detail'))->pattern(['id'=>'[0-9]{1,20}']);
 
 require_once dirname(__DIR__) . '/app/consumer/ConsumerMessagingController.php';

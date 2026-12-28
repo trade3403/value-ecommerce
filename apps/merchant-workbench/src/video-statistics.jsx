@@ -20,10 +20,14 @@ const fields = [
   ['product_click_users', '点击用户数'],
 ];
 
+function beijingToday() {
+  return new Date(Date.now() + 8 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
+
 function defaultRange() {
-  const today = dayjs(
-    new Date().toISOString().slice(0,10)
-  );
+  const today = dayjs(beijingToday());
 
   return [today.subtract(6,'day'),today];
 }
@@ -182,14 +186,14 @@ export function VideoStatistics({
           >
             <Form.Item
               name="range"
-              label="统计日期"
+              label="统计日期（北京时间）"
               rules={[{required:true}]}
             >
               <RangePicker
                 allowClear={false}
                 disabledDate={date =>
                   date.format('YYYY-MM-DD') >
-                  new Date().toISOString().slice(0,10)
+                  beijingToday()
                 }
               />
             </Form.Item>
@@ -243,7 +247,7 @@ export function VideoStatistics({
               fontSize:12,
             }}
           >
-            统计日期采用 UTC，查询范围最长366天。
+            统计日期采用北京时间，查询范围最长366天。
           </Typography.Text>
         </Card>
 

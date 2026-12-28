@@ -22,4 +22,8 @@ Object.assign(livePages,{"orders-2":["merchant/refund-requests","售后退款"]}
 Object.assign(livePages,{"orders-3":["merchant/shipments","发货物流"]});
 Object.assign(livePages,{"shop-3":["merchant/chat-sessions","买家消息"]});
 
-export const pagePermission=key=>key==='video-2'?'merchant-video-versions':livePages[key]?.[0].replace('/','-');
+Object.assign(livePages,{
+ 'shop-1':['merchant/shop-profile','店铺资料']
+});
+
+export const pagePermission=key=>key==='shop-1'?'merchant-stores':key==='video-2'?'merchant-video-versions':livePages[key]?.[0].replace('/','-');

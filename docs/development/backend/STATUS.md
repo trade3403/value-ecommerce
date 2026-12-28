@@ -1,5 +1,44 @@
 # 后端与部署 — STATUS
 
+## 2026-12-28 消费型礼包与会员大礼包基础能力（未提交）
+已执行加法迁移 `074_gift_zone_commerce.sql`，新增礼包专区商品关联、礼包内容、奖励门禁、实名状态、邀请码和邀请关系表。消费型礼包复用现有商品、SKU、库存、购物车和订单，不新建交易系统。`GET /api/app/v1/gifts` 返回已上架礼包商品；奖励比例未确认，`grant_enabled=false`。普通会员大礼包可查询真实消费、实名状态和分享消费人数；草稿订单、仅注册不计。身份采集关闭。邀请拒绝自我邀请、重复改绑和循环绑定。领取接口保持 `RULE_NOT_CONFIGURED`。历史礼包领取 7 条、已发布数字礼包 0。预览库测试 `gift_zone_foundation` 15 项、`gift_zone_preview` 30 项通过。8181 已增量部署相关 PHP 与路由，未改 `ConsumerAuthService.php`，未覆盖线上短信和订单备注路由。未提交、未跑 CI。
+
+## 2026-12-28 礼包专区业务方向纠正（未提交）
+欢迎礼包、迎新数字礼包、消费券礼包已改为下架。领取记录 7 条、礼包消费值流水 5 条合计 202、礼包消费券意向 2 条合计 21，下架前后数量不变，未扣回已发放奖励。mall.test `GET /api/app/v1/gifts` 返回 0 条且 `claim_enabled=false`。未登录领取 401，隔离账号领取已下架礼包 404。后台把已下架礼包改回发布或新建发布均返回 `GIFT_PUBLISH_BLOCKED`，礼包仍为 archived，探测礼包未写入。已领取回放不重复入账。普通会员大礼包仅做只读核验评估，不发放。8181 已增量部署礼包 PHP，未改 `ConsumerAuthService.php`。未提交、未跑 CI。
+
+## 2026-12-28 礼包领取快照和记录分页（未提交）
+已执行加法迁移 `073_gift_claim_snapshot.sql`，`gift_claims` 增加 `reward_kind` 和 `title_snapshot`，历史 4 条记录已回填。领取写入快照，重复领取按快照回放。记录按当前用户、`created_at DESC, id DESC` 真实分页。已下架礼包详情返回已下架且不可领取。并发重复领取按唯一约束回放，隔离账号消费值和消费券各只入账一次。库内 DATETIME 仍存 UTC。8181 已增量部署 `EngagementCredit.php` 与 `ConsumerHomeExtrasController.php`，未改 `ConsumerAuthService.php` 和线上 `app.php`。隔离测试礼包已下架，现网仍只发布欢迎礼包、迎新数字礼包、消费券礼包。未提交、未跑 CI。
+
+## 2026-12-28 礼包封面上传（未提交）
+已增量增加 `gift_image_assets` 和 `gift_packages.cover_object_key`，说明字段扩到 1000 字。后台可上传礼包封面，已发布且有封面的礼包通过 `GET /api/app/v1/gifts/:id/image` 读取。现有三张已发布礼包仍无封面，列表继续返回示意路径。未登录上传 401，无封面图片 404。库内 DATETIME 仍存 UTC。8181 已增量部署礼包相关 PHP 与路由，保留短信和订单备注路由，未改 `ConsumerAuthService.php`。未代为发布礼包。未提交、未跑 CI。
+
+## 2026-12-28 礼包顾客说明（未提交）
+消费者礼包列表和详情不再返回内部说明。迎新数字礼包对外文案为「数字权益礼包，不做实物发货。」消费券礼包为「领取后发放消费券，不做实物发货。」后台礼包配置说明改为只发消费值或消费券。mall.test `GET /api/app/v1/gifts` 与 `GET /api/app/v1/gifts/2` 已核对，返回中无「临时定论」。未登录记录仍 401。库内 DATETIME 仍存 UTC。8181 已增量部署 `EngagementCredit.php` 与 `EngagementConfig.php`，未改 `ConsumerAuthService.php`。未提交、未跑 CI。
+
+## 2026-12-28 礼包目录返回示意（未提交）
+已发布礼包列表按奖励类型返回示意路径：消费值 `static/gifts/gift-red.svg`，消费券 `static/gifts/gift-cream.svg`。mall.test `GET /api/app/v1/gifts` 三条分别为欢迎礼包/迎新数字礼包红色、消费券礼包米色。库内 DATETIME 仍存 UTC。8181 已增量部署 `EngagementCredit.php`。未提交、未跑 CI。
+
+## 2026-12-28 礼包公开浏览（未提交）
+未登录可读取已发布礼包列表和详情。mall.test `GET /api/app/v1/gifts` 与 `GET /api/app/v1/gifts/1` 返回 200，详情写明不做实物发货、登录后可领一次。未登录领取记录仍 401。库内 DATETIME 仍存 UTC。未提交、未跑 CI。
+
+## 2026-12-27 大牌点餐接口再次自测（未提交）
+mall.test 公开列表仍返回 4 个已发布品牌、最低价 ¥16.00 起和安全封面。未登录下单 401，缺失品牌 404，错品牌菜品 404。登录后同一幂等键重放只保留一条意向。库内 DATETIME 仍存 UTC。本轮未改后端代码。未提交、未跑 CI。
+
+## 2026-12-27 大牌点餐目录返回封面和菜单价（未提交）
+公开餐厅列表支持按品牌、介绍和已发布菜品搜索，并返回最低菜单价和安全封面地址。品牌详情返回已发布菜单。点餐提交校验菜品属于该品牌，只登记意向。预览库已执行 `071_food_brand_cover.sql`。库内 DATETIME 仍存 UTC。8181 已增量部署 `FoodBrandOps.php`。未提交、未跑 CI。
+
+## 2026-12-27 每日任务核验按当天动作计数（未提交）
+浏览、观看、关注仍按北京自然日核验。关注只统计当天新增的店铺收藏；观看按当天实际播放过的不同视频计数，避免重复 play_start 把次数抬高。未指定视频时文案为「观看已发布短视频」，指定后为「观看指定视频内容」。完成记录在数据库侧按完成时间倒序分页。库内 DATETIME 仍存 UTC。8181 已增量部署 `DailyTaskCompletion.php`。`daily_task_completion.php` 通过。未提交、未跑 CI。
+
+## 2026-12-27 后台和商家订单筛选按北京日生效（未提交）
+平台和商家订单列表接受 `status=business_all` 与 `pending_payment`，并按北京自然日处理 `start_date`/`end_date`，关键词可搜订单号和商品快照。mall.test 全部订单 385、待付款 363；北京日 `2026-12-05` 含跨日 UTC `2026-12-04 23:35:36` 的 `DEMO-O-0150`，`2026-12-04` 不含该单。库内仍存 UTC。8181 已增量部署 `AuthApi.php`。`beijing_time.php` 通过。真实入账和投放开关未打开。未提交、未跑 CI。
+
+## 2026-12-27 日期筛选和业务日改为北京时间（未提交）
+库内 DATETIME 仍存 UTC。消费值、订单、资料、浏览记录、视频统计、签到、激励视频领取日、消费券日价格和商家激励日限额按北京自然日换算。商家激励投放预算日仍按 UTC 内部日，避免进行中预占错位。8181 已增量部署对应 PHP。`beijing_time.php` 通过。真实入账和投放开关未打开。未提交、未跑 CI。
+
+## 2026-12-26 激励视频最终收尾（未提交）
+已有会话恢复、进度、媒体访问和领取统一检查投放资格与合法冻结。本轮服务端 59/59，HTTP 闭环 66/66，授权 7/7，资格 15/15。8181 已增量部署。真实入账和投放开关未打开。详见 ../reward-video/REWARD_CAMPAIGN_DELIVERY.md。
+
 ## 2026-12-22 消费者头像上传（未提交）
 新增 `POST /api/app/v1/profile/avatar` 和公开读取 `GET /api/app/v1/avatars/:file`。头像文件放在私有目录，资料接口只返回头像地址，不返回存储键。预览库已建 `consumer_avatar_assets`。8181 未登录上传 401，登录后上传 200，图片可读。未提交、未跑 CI。
 

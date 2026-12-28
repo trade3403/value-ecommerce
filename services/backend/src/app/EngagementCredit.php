@@ -9,6 +9,7 @@ use PDO;
 use RuntimeException;
 
 require_once __DIR__.'/EngagementConfig.php';
+require_once __DIR__.'/BeijingTime.php';
 
 /**
  * Applies V1.1 消费值 grants from saved configs.
@@ -26,6 +27,12 @@ final class EngagementCredit
     public static function enabled(): bool
     {
         return getenv('CONSUMER_ENGAGEMENT_CREDIT_ENABLED') !== '0';
+    }
+
+    /** Unconfirmed free-claim gifts must not grant. Historical claims stay replayable. */
+    public static function giftGrantEnabled(): bool
+    {
+        return false;
     }
 
     public static function ensureUserAccount(PDO $db, int $userId): void
@@ -194,7 +201,7 @@ final class EngagementCredit
         if ($reward < 1) {
             throw new DomainException('RULE_NOT_CONFIGURED');
         }
-        $day = gmdate('Y-m-d');
+        $day = BeijingTime::today();
         $claimId = null;
         $used = 0;
         $db->beginTransaction();
@@ -282,11 +289,26 @@ final class EngagementCredit
         return $kind === 'voucher' ? '消费券' : '消费值';
     }
 
+    private static function customerGiftDescription(mixed $description): ?string
+    {
+        if (!is_string($description)) {
+            return null;
+        }
+        $text = trim($description);
+        if ($text === '') {
+            return null;
+        }
+        if (preg_match('/临时定论|18765|仅数字权益/u', $text) === 1) {
+            return '礼包规则待确认。';
+        }
+        return $text;
+    }
+
     public static function listGifts(PDO $db, int $userId): array
     {
         $rows = self::q(
             $db,
-            "SELECT CAST(g.id AS CHAR) AS id, g.gift_key, g.title, g.description,
+            "SELECT CAST(g.id AS CHAR) AS id, g.gift_key, g.title, g.description, g.cover_object_key,
                     CAST(g.reward_units AS CHAR) AS reward_units, g.reward_kind, g.state,
                     CASE WHEN c.id IS NULL THEN 0 ELSE 1 END AS claimed
              FROM gift_packages g
@@ -301,22 +323,34 @@ final class EngagementCredit
             $row['reward_kind'] = $kind;
             $row['reward_kind_label'] = $label;
             $row['claimed'] = ((int)$row['claimed']) === 1;
-            $row['claim_enabled'] = !$row['claimed'] && self::enabled();
+            $grantOpen = self::giftGrantEnabled() && self::enabled();
+            $row['claim_enabled'] = !$row['claimed'] && $grantOpen;
             $row['available'] = $row['claim_enabled'];
             $row['title_display'] = $row['title'];
             $row['subtitle'] = '奖励'.$label.' '.$row['reward_units'];
             $row['physical'] = false;
             $contents = [$label.' '.$row['reward_units']];
-            if (is_string($row['description'] ?? null) && $row['description'] !== '') {
-                $contents[] = (string)$row['description'];
+            $customerDescription = self::customerGiftDescription($row['description'] ?? null);
+            $row['description'] = $customerDescription;
+            if ($customerDescription !== null) {
+                $contents[] = $customerDescription;
             }
             $row['contents'] = $contents;
-            $row['eligibility'] = $row['claimed'] ? '已领取' : '登录用户可领一次';
-            $row['claim_label'] = $row['claimed'] ? '已领取' : (self::enabled() ? '领取' : '领取未开放');
+            $row['eligibility'] = $row['claimed']
+                ? '已领取'
+                : ($grantOpen
+                    ? ($userId > 0 ? '登录用户可领一次' : '登录后可领一次')
+                    : '礼包奖励规则待确认，暂不可领取');
+            $row['claim_label'] = $row['claimed'] ? '已领取' : ($grantOpen ? '领取' : '领取未开放');
             $row['claim_blocked_reason'] = $row['claimed']
                 ? '该礼包已领取'
-                : (self::enabled() ? null : '数字权益入账已关闭');
-            $row['art'] = 'static/gifts/gift-red.svg';
+                : ($grantOpen ? null : '礼包奖励规则待确认，暂不可领取');
+            $cover = is_string($row['cover_object_key'] ?? null) ? $row['cover_object_key'] : '';
+            $row['cover_url'] = preg_match('/\Acatalog-images\/[0-9a-f]{32}\.(?:jpg|png)\z/D', $cover) === 1
+                ? '/api/app/v1/gifts/'.$row['id'].'/image'
+                : null;
+            $row['art'] = $row['cover_url'] ?: ($kind === 'voucher' ? 'static/gifts/gift-cream.svg' : 'static/gifts/gift-red.svg');
+            unset($row['cover_object_key']);
             $row['category'] = 'all';
             $row['fulfillment_status'] = 'digital_only';
         }
@@ -324,10 +358,147 @@ final class EngagementCredit
         return [
             'query_ok' => true,
             'items' => $rows,
-            'claim_enabled' => self::enabled(),
-            'note' => self::enabled()
-                ? '礼包领取后发放消费值或消费券。'
-                : '礼包领取暂未开放。',
+            'claim_enabled' => self::giftGrantEnabled() && self::enabled(),
+            'note' => '礼包奖励规则尚未确认，当前不开放领取。历史领取记录仍可查询。',
+        ];
+    }
+
+    public static function giftDetail(PDO $db, int $userId, string $giftId): ?array
+    {
+        if (!preg_match('/^[1-9][0-9]{0,19}$/D', $giftId)) {
+            return null;
+        }
+        $row = self::q(
+            $db,
+            "SELECT CAST(g.id AS CHAR) AS id, g.gift_key, g.title, g.description, g.cover_object_key,
+                    CAST(g.reward_units AS CHAR) AS reward_units, g.reward_kind, g.state,
+                    CASE WHEN c.id IS NULL THEN 0 ELSE 1 END AS claimed
+             FROM gift_packages g
+             LEFT JOIN gift_claims c ON c.gift_id=g.id AND c.user_id=?
+             WHERE g.id=CAST(? AS UNSIGNED) AND g.state IN ('published','archived')",
+            [$userId, $giftId]
+        )->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+        $kind = self::giftRewardKind($row);
+        $label = self::giftRewardLabel($kind);
+        $row['reward_kind'] = $kind;
+        $row['reward_kind_label'] = $label;
+        $row['claimed'] = ((int)$row['claimed']) === 1;
+        $archived = ((string)$row['state']) === 'archived';
+        $grantOpen = self::giftGrantEnabled() && self::enabled();
+        $row['claim_enabled'] = !$archived && !$row['claimed'] && $grantOpen;
+        $row['available'] = $row['claim_enabled'];
+        $row['title_display'] = $row['title'];
+        $row['subtitle'] = '奖励'.$label.' '.$row['reward_units'];
+        $row['physical'] = false;
+        $contents = [$label.' '.$row['reward_units']];
+        $customerDescription = self::customerGiftDescription($row['description'] ?? null);
+        $row['description'] = $customerDescription;
+        if ($customerDescription !== null) {
+            $contents[] = $customerDescription;
+        }
+        $row['contents'] = $contents;
+        if ($archived) {
+            $row['eligibility'] = '已下架';
+            $row['claim_label'] = '已下架';
+            $row['claim_blocked_reason'] = '该礼包已下架';
+        } else {
+            $row['eligibility'] = $row['claimed']
+                ? '已领取'
+                : ($grantOpen
+                    ? ($userId > 0 ? '登录用户可领一次' : '登录后可领一次')
+                    : '礼包奖励规则待确认，暂不可领取');
+            $row['claim_label'] = $row['claimed'] ? '已领取' : ($grantOpen ? '领取' : '领取未开放');
+            $row['claim_blocked_reason'] = $row['claimed']
+                ? '该礼包已领取'
+                : ($grantOpen ? null : '礼包奖励规则待确认，暂不可领取');
+        }
+        $cover = is_string($row['cover_object_key'] ?? null) ? $row['cover_object_key'] : '';
+        $published = ((string)$row['state']) === 'published';
+        $row['cover_url'] = $published && preg_match('/\Acatalog-images\/[0-9a-f]{32}\.(?:jpg|png)\z/D', $cover) === 1
+            ? '/api/app/v1/gifts/'.$row['id'].'/image'
+            : null;
+        $row['art'] = $row['cover_url'] ?: ($kind === 'voucher' ? 'static/gifts/gift-cream.svg' : 'static/gifts/gift-red.svg');
+        unset($row['cover_object_key']);
+        $row['category'] = 'all';
+        $row['fulfillment_status'] = 'digital_only';
+        return $row;
+    }
+
+    public static function listGiftRecords(PDO $db, int $userId, int $page, int $size, string $status): array
+    {
+        if ($userId < 1) {
+            throw new InvalidArgumentException('INVALID_USER');
+        }
+        if ($page < 1) {
+            $page = 1;
+        }
+        if ($size < 1) {
+            $size = 10;
+        }
+        if ($size > 100) {
+            $size = 100;
+        }
+        if ($status !== 'claimed') {
+            $status = 'all';
+        }
+        $total = (int)self::q(
+            $db,
+            'SELECT COUNT(*) FROM gift_claims WHERE user_id=?',
+            [$userId]
+        )->fetchColumn();
+        $offset = ($page - 1) * $size;
+        $rows = self::q(
+            $db,
+            'SELECT CAST(c.id AS CHAR) AS id, CAST(c.gift_id AS CHAR) AS gift_id,
+                    COALESCE(NULLIF(c.title_snapshot, \'\'), g.title) AS title,
+                    COALESCE(NULLIF(c.reward_kind, \'\'), g.reward_kind) AS reward_kind,
+                    CAST(c.reward_units AS CHAR) AS reward_units, c.created_at
+             FROM gift_claims c
+             JOIN gift_packages g ON g.id=c.gift_id
+             WHERE c.user_id=?
+             ORDER BY c.created_at DESC, c.id DESC
+             LIMIT '.$size.' OFFSET '.$offset,
+            [$userId]
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $items = [];
+        foreach ($rows as $row) {
+            $kind = ((string)($row['reward_kind'] ?? '')) === 'voucher' ? 'voucher' : 'contribution';
+            $label = self::giftRewardLabel($kind);
+            $items[] = [
+                'id' => $row['id'],
+                'gift_id' => $row['gift_id'],
+                'title' => $row['title'],
+                'reward_kind' => $kind,
+                'reward_kind_label' => $label,
+                'reward_units' => $row['reward_units'],
+                'status_label' => '已领取',
+                'status_tone' => 'claimed',
+                'created_at' => $row['created_at'],
+                'created_at_label' => $row['created_at'],
+                'note' => '已发放'.$label.' '.$row['reward_units'],
+                'detail' => [
+                    'path' => '/pages/gift-detail/index?id='.rawurlencode((string)$row['gift_id']),
+                ],
+            ];
+        }
+        return [
+            'query_ok' => true,
+            'items' => $items,
+            'total' => $total,
+            'page' => $page,
+            'page_size' => $size,
+            'has_more' => ($offset + count($items)) < $total,
+            'filters' => [
+                ['id' => 'all', 'label' => '全部'],
+                ['id' => 'claimed', 'label' => '已领取'],
+            ],
+            'active_filter' => $status,
+            'empty' => $total === 0
+                ? ['title' => '暂无礼包记录', 'description' => '领取成功后将显示在此']
+                : null,
         ];
     }
 
@@ -347,8 +518,8 @@ final class EngagementCredit
         try {
             $gift = self::q(
                 $db,
-                "SELECT id, reward_units, reward_kind, title, description
-                 FROM gift_packages WHERE id=CAST(? AS UNSIGNED) AND state='published' FOR UPDATE",
+                "SELECT id, reward_units, reward_kind, title, description, state
+                 FROM gift_packages WHERE id=CAST(? AS UNSIGNED) AND state IN ('published','archived') FOR UPDATE",
                 [$giftId]
             )->fetch(PDO::FETCH_ASSOC);
             if (!$gift) {
@@ -356,30 +527,44 @@ final class EngagementCredit
             }
             $prior = self::q(
                 $db,
-                'SELECT id, reward_units, event_key FROM gift_claims WHERE gift_id=? AND user_id=? FOR UPDATE',
+                'SELECT id, reward_units, event_key, reward_kind, title_snapshot FROM gift_claims WHERE gift_id=? AND user_id=? FOR UPDATE',
                 [$gift['id'], $userId]
             )->fetch(PDO::FETCH_ASSOC);
             if ($prior) {
                 $db->commit();
+                $replayGift = $gift;
+                if (is_string($prior['title_snapshot'] ?? null) && $prior['title_snapshot'] !== '') {
+                    $replayGift['title'] = $prior['title_snapshot'];
+                }
+                if (in_array((string)($prior['reward_kind'] ?? ''), ['contribution', 'voucher'], true)) {
+                    $replayGift['reward_kind'] = $prior['reward_kind'];
+                }
                 return self::deliverGiftReward(
                     $db,
                     $userId,
                     $actorId,
-                    $gift,
+                    $replayGift,
                     (int)$prior['reward_units'],
                     (string)$prior['event_key'],
                     true,
                     null
                 );
             }
+            if (((string)($gift['state'] ?? '')) !== 'published') {
+                throw new DomainException('NOT_FOUND');
+            }
+            if (!self::giftGrantEnabled()) {
+                throw new DomainException('RULE_NOT_CONFIGURED');
+            }
             $units = (int)$gift['reward_units'];
             if ($units < 1) {
                 throw new DomainException('RULE_NOT_CONFIGURED');
             }
+            $claimKind = self::giftRewardKind($gift);
             self::q(
                 $db,
-                'INSERT INTO gift_claims(gift_id,user_id,actor_user_id,event_key,reward_units) VALUES (?,?,?,?,?)',
-                [$gift['id'], $userId, $actorId, $eventKey, $units]
+                'INSERT INTO gift_claims(gift_id,user_id,actor_user_id,event_key,reward_units,reward_kind,title_snapshot) VALUES (?,?,?,?,?,?,?)',
+                [$gift['id'], $userId, $actorId, $eventKey, $units, $claimKind, (string)$gift['title']]
             );
             $claimId = (int)$db->lastInsertId();
             $giftRow = $gift;
@@ -389,6 +574,36 @@ final class EngagementCredit
                 $db->rollBack();
             }
             if ($e instanceof \PDOException && (int)($e->errorInfo[1] ?? 0) === 1062) {
+                $gift = self::q(
+                    $db,
+                    "SELECT id, reward_units, reward_kind, title, description
+                     FROM gift_packages WHERE id=CAST(? AS UNSIGNED) AND state IN ('published','archived')",
+                    [$giftId]
+                )->fetch(PDO::FETCH_ASSOC);
+                $prior = $gift ? self::q(
+                    $db,
+                    'SELECT id, reward_units, event_key, reward_kind, title_snapshot FROM gift_claims WHERE gift_id=? AND user_id=?',
+                    [$gift['id'], $userId]
+                )->fetch(PDO::FETCH_ASSOC) : false;
+                if ($gift && $prior) {
+                    $replayGift = $gift;
+                    if (is_string($prior['title_snapshot'] ?? null) && $prior['title_snapshot'] !== '') {
+                        $replayGift['title'] = $prior['title_snapshot'];
+                    }
+                    if (in_array((string)($prior['reward_kind'] ?? ''), ['contribution', 'voucher'], true)) {
+                        $replayGift['reward_kind'] = $prior['reward_kind'];
+                    }
+                    return self::deliverGiftReward(
+                        $db,
+                        $userId,
+                        $actorId,
+                        $replayGift,
+                        (int)$prior['reward_units'],
+                        (string)$prior['event_key'],
+                        true,
+                        null
+                    );
+                }
                 throw new DomainException('IDEMPOTENCY_CONFLICT');
             }
             throw $e;
@@ -413,6 +628,9 @@ final class EngagementCredit
         bool $replayed,
         ?int $claimId
     ): array {
+        if (!$replayed && !self::giftGrantEnabled()) {
+            throw new DomainException('RULE_NOT_CONFIGURED');
+        }
         $kind = self::giftRewardKind($gift);
         if ($kind === 'voucher') {
             $entry = self::creditGiftVoucher($db, $userId, $actorId, $eventKey, $units);
@@ -507,6 +725,7 @@ final class EngagementCredit
             'entry' => $entry,
             'credit_executable' => true,
             'replayed' => $replayed,
+            'already_claimed' => $replayed,
             'physical' => false,
             'product_sku_id' => null,
             'fulfillment_note' => null,

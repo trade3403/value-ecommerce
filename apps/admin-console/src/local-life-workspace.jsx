@@ -1,3 +1,4 @@
+import {IntentHistory} from './intent-history.jsx';
 import {businessDialog} from "./business-dialog.mjs";
 import React,{useEffect,useState,useRef} from 'react';
 import {Alert,Button,Card,Input,Select,Space,Spin,Switch,Table,Tag} from 'antd';
@@ -16,25 +17,14 @@ function validPrice(value){
 }
 
 export function LocalLifeWorkspace({token,onExpired,onDirty}){
-const v3SubmitLock=useRef(false);
-const v3ValidPrice=function validPrice(value){
-    const text=String(value).trim();
-
-    return /^\d+(?:\.\d{1,2})?$/.test(text)
-        &&Number.isFinite(Number(text))
-        &&Number.isSafeInteger(
-            Math.round(Number(text)*100)
-        );
-};
-
- const actionLock=useRef(false);
+const actionLock=useRef(false);
  const [cfg,setCfg]=useState(null),[items,setItems]=useState([]),[categories,setCategories]=useState([]);
  const [error,setError]=useState(''),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
  const [enabled,setEnabled]=useState(true),[trade,setTrade]=useState('purchase'),[location,setLocation]=useState('off');
  const [catCode,setCatCode]=useState('food'),[catLabel,setCatLabel]=useState('餐饮美食'),[catIcon,setCatIcon]=useState('cutlery');
- const [title,setTitle]=useState(''),[desc,setDesc]=useState(''),[price,setPrice]=useState(''),[svcCat,setSvcCat]=useState('food'),[svcTrade,setSvcTrade]=useState('');
+ const [title,setTitle]=useState(''),[desc,setDesc]=useState(''),[price,setPrice]=useState(''),[cover,setCover]=useState(''),[svcCat,setSvcCat]=useState('food'),[svcTrade,setSvcTrade]=useState('');
  const dirty=!!cfg&&(enabled!==!!cfg.enabled||trade!==cfg.trade_mode||location!==cfg.location_mode);
- const draftDirty=Boolean(title||desc||price||svcTrade||catCode!=='food'||catLabel!=='餐饮美食'||catIcon!=='cutlery');
+ const draftDirty=Boolean(title||desc||price||cover||svcTrade||catCode!=='food'||catLabel!=='餐饮美食'||catIcon!=='cutlery');
  useEffect(()=>{
    onDirty?.(dirty||draftDirty||busy);
  },[dirty,draftDirty,busy,onDirty]);
@@ -57,21 +47,15 @@ const v3ValidPrice=function validPrice(value){
  async function saveConfig(){
 
 if(actionLock.current||busy||loading||!cfg)return;
-if(!(await businessDialog.confirm('确认保存当前交易配置？')))return;
 actionLock.current=true;
-  
-if(v3SubmitLock.current||busy||loading||!cfg)return;
-
-if(!(await businessDialog.confirm('确认保存当前交易配置？')))return;
-
-v3SubmitLock.current=true;
 setBusy(true);setError('');setSaved('');
   try{
+   if(!(await businessDialog.confirm('确认保存当前交易配置？')))return;
    const d=await api('admin/local-life-config/save',{token,body:{enabled,trade_mode:trade,location_mode:location}});
    setCfg(d);setEnabled(!!d.enabled);setTrade(d.trade_mode);setLocation(d.location_mode);
    setSaved('已保存本地生活交易模式');
   }catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
-  finally{actionLock.current=false;v3SubmitLock.current=false;setBusy(false);}
+  finally{actionLock.current=false;setBusy(false);}
  }
  async function saveCategory(){
 
@@ -80,25 +64,14 @@ if(!catCode.trim()||!catLabel.trim()){
     setError('请填写分类标识及分类名称');
     return;
 }
-if(!(await businessDialog.confirm('确认保存该分类？')))return;
 actionLock.current=true;
-  
-if(v3SubmitLock.current||busy||loading||!cfg)return;
-
-if(!catCode.trim()||!catLabel.trim()){
-    setError('请填写分类标识及分类名称');
-    return;
-}
-if(!(await businessDialog.confirm('确认保存分类？')))return;
-
-v3SubmitLock.current=true;
 setBusy(true);setError('');setSaved('');
   try{
+   if(!(await businessDialog.confirm('确认保存该分类？')))return;
    const d=await api('admin/local-life-catalog/category/save',{token,body:{category_code:catCode,label:catLabel,icon_code:catIcon,sort_order:1,visibility:true}});
    setItems(d.items||[]);setCategories(d.categories||[]);setSaved('已保存分类 '+catLabel);setCatCode('food');setCatLabel('餐饮美食');setCatIcon('cutlery');
-    setCatCode('food');setCatLabel('餐饮美食');setCatIcon('cutlery');
   }catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
-  finally{actionLock.current=false;v3SubmitLock.current=false;setBusy(false);}
+  finally{actionLock.current=false;setBusy(false);}
  }
  async function saveService(){
 
@@ -113,33 +86,18 @@ if(price!==''&&!validPrice(price)){
     setError('请输入有效的非负价格，最多两位小数');
     return;
 }
-if(!(await businessDialog.confirm('确认发布该服务？')))return;
 actionLock.current=true;
-  
-if(v3SubmitLock.current||busy||loading||!cfg)return;
-
-if(!title.trim()||!categories.some(
-    c=>c.category_code===svcCat
-)){
-    setError('请选择已登记分类并填写服务标题');
-    return;
-}
-if(price!==''&&!v3ValidPrice(price)){
-    setError('请输入有效的非负价格，最多两位小数');
-    return;
-}
-if(!(await businessDialog.confirm('确认发布该服务？')))return;
-
-v3SubmitLock.current=true;
 setBusy(true);setError('');setSaved('');
   try{
+   if(!(await businessDialog.confirm('确认发布该服务？')))return;
    const body={category_code:svcCat,title,description:desc,state:'published'};
    if(price!=='')body.price_cents=String(Math.round(Number(price)*100));
    if(svcTrade)body.trade_mode=svcTrade;
+   if(cover.trim())body.cover_object_key=cover.trim();
    const d=await api('admin/local-life-catalog/service/save',{token,body});
-   setItems(d.items||[]);setCategories(d.categories||[]);setSaved('已发布服务 '+title);setTitle('');setDesc('');setPrice('');setSvcTrade('');setSvcTrade('');
+   setItems(d.items||[]);setCategories(d.categories||[]);setSaved('已发布服务 '+title);setTitle('');setDesc('');setPrice('');setCover('');setSvcTrade('');
   }catch(e){setError(messageFor(e));if(e.status===401||e.status===403)onExpired();}
-  finally{actionLock.current=false;v3SubmitLock.current=false;setBusy(false);}
+  finally{actionLock.current=false;setBusy(false);}
  }
  return <Space className="v3-local-business" direction="vertical" size={16} style={{width:'100%'}}>
   <Card title="本地生活配置">
@@ -178,6 +136,8 @@ setBusy(true);setError('');setSaved('');
    <Input disabled={busy||loading||!cfg} id="ll-svc-desc" aria-label="服务说明" value={desc} onChange={e=>setDesc(e.target.value)} style={{maxWidth:480,display:'block',margin:'8px 0 12px'}}/>
    <label htmlFor="ll-svc-price">价格（元，可选）</label>
    <Input disabled={busy||loading||!cfg} id="ll-svc-price" aria-label="服务价格" value={price} onChange={e=>setPrice(e.target.value)} style={{maxWidth:160,display:'block',margin:'8px 0 12px'}}/>
+   <label htmlFor="ll-svc-cover">封面路径（可选，如 static/home/local_food-full.png）</label>
+   <Input disabled={busy||loading||!cfg} id="ll-svc-cover" aria-label="服务封面路径" value={cover} onChange={e=>setCover(e.target.value)} style={{maxWidth:480,display:'block',margin:'8px 0 12px'}}/>
    <label htmlFor="ll-svc-trade">单条交易模式（可空=跟全局）</label>
    <Select disabled={busy||loading||!cfg} id="ll-svc-trade" aria-label="单条交易模式" allowClear style={{width:240,display:'block',margin:'8px 0 16px'}} value={svcTrade||undefined} onChange={v=>setSvcTrade(v||'')}
     options={[{value:'browse_only',label:'仅浏览'},{value:'purchase',label:'购买/下单'},{value:'book',label:'预约'}]}/>
@@ -194,10 +154,12 @@ setBusy(true);setError('');setSaved('');
     {title:'标题',dataIndex:'title'},
     {title:'分类',dataIndex:'category_label'},
     {title:'价格分',dataIndex:'price_cents',render:v=>v??'—'},
+    {title:'封面',dataIndex:'cover_object_key',render:v=>v||'—'},
     {title:'模式',dataIndex:'trade_mode',render:v=>v?mappedLabel(v,'其他模式'):'跟随全局'},
     {title:'状态',dataIndex:'state',render:v=>mappedLabel(v,'其他状态')},
     {title:'编号',dataIndex:'public_id'},
    ]}/>
   </Card>
+  <IntentHistory kind="local-life" token={token} onExpired={onExpired}/>
  </Space>;
 }

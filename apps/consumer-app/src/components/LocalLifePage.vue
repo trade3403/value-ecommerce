@@ -68,9 +68,9 @@
           >
             <view class="ll-photo-wrap">
               <image
-                v-if="item.cover_url"
+                v-if="serviceCover(item)"
                 class="ll-photo"
-                :src="resolveMedia(item.cover_url)"
+                :src="serviceCover(item)"
                 mode="aspectFill"
               />
               <view v-else class="ll-photo ll-photo-fallback">
@@ -86,11 +86,13 @@
               <view class="ll-card-top">
                 <view class="ll-card-copy">
                   <text class="ll-card-title">{{ item.title }}</text>
+                  <text v-if="item.store_name || item.merchant_name" class="ll-card-store">{{ item.store_name || item.merchant_name }}</text>
                   <text class="ll-card-desc">{{ item.description || '' }}</text>
+                  <text v-if="item.price_display" class="ll-card-price">¥{{ item.price_display }}</text>
                   <text class="ll-card-note">{{ item.note || '服务范围与价格以页面展示为准' }}</text>
                 </view>
                 <HomeButton class="ll-service-btn" @click="openService(item)">
-                  {{ item.action?.label || '查看服务' }}
+                  查看服务
                   <image
                     class="ll-chevron"
                     :src="assetUrl('static/local-life/chevron.svg')"
@@ -129,6 +131,10 @@ const DEFAULT_CATEGORIES = [
   { id: 'entertainment', label: '休闲娱乐', icon: 'entertainment' },
   { id: 'life', label: '生活服务', icon: 'life' },
 ]
+const CATEGORY_ALIASES = {
+  play: 'entertainment',
+  leisure: 'entertainment',
+}
 
 const keyword = ref('')
 const activeCategory = ref('')
@@ -159,7 +165,10 @@ const mediaNote = computed(() => {
 
 onLoad((query) => {
   if (typeof query?.q === 'string') keyword.value = query.q.slice(0, 80)
-  if (typeof query?.category === 'string') activeCategory.value = String(query.category)
+  if (typeof query?.category === 'string') {
+    const raw = String(query.category).slice(0, 64)
+    activeCategory.value = CATEGORY_ALIASES[raw] || raw
+  }
 })
 
 onShow(() => {
@@ -172,12 +181,22 @@ function categoryIcon(cat) {
   ])
   let key = String(cat?.icon || cat?.id || 'life')
   if (key === 'food') key = 'cutlery'
+  if (key === 'play' || key === 'leisure') key = 'entertainment'
   const safe = allowed.has(key) ? key : 'life'
   return assetUrl(`static/local-life/${safe}.svg`)
 }
 
 function resolveMedia(url) {
   return catalogMediaUrl(url)
+}
+
+function serviceCover(item) {
+  if (item?.cover_url) return resolveMedia(item.cover_url)
+  const key = String(item?.cover_object_key || '')
+  if (/^\/?static\/(?:home|local-life)\/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$/.test(key)) {
+    return resolveMedia(key.startsWith('/') ? key : `/${key}`)
+  }
+  return ''
 }
 
 async function fetchPage(nextPage, { append = false } = {}) {
@@ -187,8 +206,9 @@ async function fetchPage(nextPage, { append = false } = {}) {
   if (!append) error.value = ''
 
   try {
+    const category = CATEGORY_ALIASES[activeCategory.value] || activeCategory.value
     const data = await consumerApi.localLife.services({
-      category: activeCategory.value,
+      category,
       q: keyword.value.trim(),
       page: nextPage,
       page_size: pageSize,
@@ -199,9 +219,9 @@ async function fetchPage(nextPage, { append = false } = {}) {
     }
     if (Array.isArray(data.categories) && data.categories.length) {
       categories.value = data.categories.map((cat) => ({
-        id: cat.id || cat.category_code,
+        id: CATEGORY_ALIASES[cat.id || cat.category_code] || cat.id || cat.category_code,
         label: cat.label || cat.id || cat.category_code,
-        icon: cat.icon || cat.icon_code || 'life',
+        icon: cat.icon || cat.icon_code || cat.id || cat.category_code || 'life',
       }))
     }
     if (data.location && typeof data.location === 'object') {
@@ -297,15 +317,9 @@ function openService(item) {
     toast('服务标识缺失')
     return
   }
-  const action = item?.action
-  // 公开投影为服务 public_id；交易/预约仍禁用，不伪造距离
-  const path = action?.path || `/pages/local-service/index?id=${encodeURIComponent(id)}`
-  if (action && action.available === false && action.path) {
-    toast(action.blocked_reason || '本地服务尚未接入')
-    return
-  }
+  // 列表只进入详情；购买/预约留在详情页按后台交易模式处理
   uni.navigateTo({
-    url: path,
+    url: `/pages/local-service/index?id=${encodeURIComponent(id)}`,
     fail: () => toast('服务详情尚未接通'),
   })
 }

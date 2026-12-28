@@ -135,6 +135,7 @@ import HomeButton from './HomeButton.vue'
 import { consumerApi } from '../api/consumer.js'
 import { assetUrl } from '../utils/assets.js'
 import { classifyApiError } from '../utils/global-state.js'
+import { formatDisplayTime } from '../utils/display-labels.js'
 
 /**
  * B11-04 / C07：私信历史（倒序→正序）+ 进页会话批量已读 + 成员发送（门禁开启时）。
@@ -182,7 +183,7 @@ const renderRows = computed(() => {
   const rows = []
   let lastTime = ''
   messages.value.forEach((msg, index) => {
-    const time = msg.created_at || ''
+    const time = formatDisplayTime(msg.created_at, '')
     if (time && time !== lastTime) {
       rows.push({
         kind: 'time',

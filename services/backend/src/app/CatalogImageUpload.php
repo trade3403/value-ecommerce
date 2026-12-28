@@ -391,6 +391,51 @@ final class CatalogImageUpload
         return ['mime_type'=>$row['mime_type'],'bytes'=>self::checkedBytes($row)];
     }
 
+    public static function registeredGift(PDO $db,string $key,bool $lock=false): array
+    {
+        if (!self::validObjectKey($key)) self::invalid();
+        $row=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM gift_image_assets WHERE object_key=?'.($lock?' FOR UPDATE':''),[$key])->fetch();
+        if (!$row) throw new DomainException('NOT_FOUND');
+        return $row;
+    }
+
+    /** Gift covers reuse the private catalog root; they are not merchant-owned. */
+    public static function storeGiftImage(PDO $db,string $actor,string $mime,string $bytes): array
+    {
+        if (!$db->inTransaction()) throw new \LogicException('Transaction required');
+        self::q($db,'SELECT id FROM gift_image_assets LIMIT 0');
+        $root=self::root();
+        $image=self::normalize($bytes,$mime,true);
+        $hash=$image['content_sha256'];
+        $prior=self::q($db,'SELECT object_key,mime_type,width_px,height_px,byte_size,content_sha256 FROM gift_image_assets WHERE content_sha256=? FOR UPDATE',[$hash])->fetch();
+        if ($prior) {
+            self::verify($root,$prior);
+            foreach (['width_px','height_px','byte_size'] as $field) $prior[$field]=(int)$prior[$field];
+            return $prior+['replayed'=>true];
+        }
+        $usage=self::q($db,'SELECT COUNT(*) AS n,COALESCE(SUM(byte_size),0) AS bytes FROM gift_image_assets')->fetch();
+        if ((int)$usage['n']>=200||(int)$usage['bytes']+$image['byte_size']>104857600) throw new DomainException('MEDIA_QUOTA_EXCEEDED');
+        $storeMime=$image['mime_type'];
+        $key='catalog-images/'.bin2hex(random_bytes(16)).($storeMime==='image/png'?'.png':'.jpg');
+        $path=self::path($root,$key);
+        self::write($path,$image['bytes']);
+        $row=['object_key'=>$key,'mime_type'=>$storeMime,'width_px'=>$image['width_px'],'height_px'=>$image['height_px'],'byte_size'=>$image['byte_size'],'content_sha256'=>$hash];
+        try {
+            self::verify($root,$row);
+            self::q($db,'INSERT INTO gift_image_assets(object_key,content_sha256,mime_type,width_px,height_px,byte_size,created_by) VALUES (?,?,?,?,?,?,?)',[$key,$hash,$storeMime,$image['width_px'],$image['height_px'],$image['byte_size'],$actor]);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            throw $e;
+        }
+        return $row+['replayed'=>false];
+    }
+
+    public static function readGiftAsset(PDO $db,string $key): array
+    {
+        $row=self::registeredGift($db,$key);
+        return ['mime_type'=>$row['mime_type'],'bytes'=>self::checkedBytes($row)];
+    }
+
     public static function listPlatformAssets(PDO $db): array
     {
         return self::assetMetadata(

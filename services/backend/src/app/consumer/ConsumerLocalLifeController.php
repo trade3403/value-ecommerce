@@ -52,7 +52,7 @@ final class ConsumerLocalLifeController
         if (!$host || !$name || !$user || $password === false) {
             throw new \RuntimeException('Database unavailable');
         }
-        return new \PDO(
+        $db = new \PDO(
             "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4",
             $user,
             $password,
@@ -63,6 +63,8 @@ final class ConsumerLocalLifeController
                 \PDO::ATTR_TIMEOUT => 3,
             ]
         );
+        $db->exec("SET time_zone='+00:00'");
+        return $db;
     }
 
     private static function mapThrowable(\Throwable $e): Response
@@ -145,6 +147,51 @@ final class ConsumerLocalLifeController
         }
     }
 
+
+    public static function intents(Request $request): Response
+    {
+        $ctx = ConsumerAuthService::consumerContext($request);
+        if ($ctx instanceof Response) {
+            return $ctx;
+        }
+
+        $query = $request->get(false);
+
+        if (!is_array($query)
+            || array_diff(array_keys($query), ['page','page_size']) !== []
+            || trim((string)$request->getContent()) !== '') {
+            return self::error('INVALID_REQUEST', 422);
+        }
+
+        $page = $query['page'] ?? '1';
+        $size = $query['page_size'] ?? '20';
+
+        if ((!is_string($page) && !is_int($page))
+            || (!is_string($size) && !is_int($size))
+            || !preg_match('/^[1-9][0-9]{0,4}$/D', (string)$page)
+            || !preg_match('/^[1-9][0-9]{0,2}$/D', (string)$size)
+            || (int)$page > 10000 || (int)$size > 100) {
+            return self::error('INVALID_REQUEST', 422);
+        }
+
+        try {
+            require_once dirname(__DIR__).'/LocalLifeOps.php';
+
+            $data = \app\LocalLifeOps::listIntents(
+                $ctx['db'],
+                (int)$ctx['session']['user_id'],
+                (int)$page,
+                (int)$size
+            );
+
+            return self::reply(['data'=>$data]);
+        } catch (\InvalidArgumentException $e) {
+            return self::error('INVALID_REQUEST', 422);
+        } catch (\Throwable $e) {
+            return self::error('SERVICE_UNAVAILABLE', 503);
+        }
+    }
+
     public static function book(Request $request): Response
     {
         if (!self::gateEnabled()) {
@@ -176,6 +223,9 @@ final class ConsumerLocalLifeController
             return self::reply(['data' => $data]);
         } catch (\InvalidArgumentException $e) {
             return self::error('INVALID_REQUEST', 422);
+        } catch (\DomainException $e) {
+            if ($e->getMessage() === 'IDEMPOTENCY_CONFLICT') return self::error('IDEMPOTENCY_CONFLICT', 409);
+            return self::mapThrowable($e);
         } catch (\RuntimeException $e) {
             $m = $e->getMessage();
             if ($m === 'NOT_FOUND') {
