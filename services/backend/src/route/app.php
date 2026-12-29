@@ -263,11 +263,6 @@ Route::get('api/v1/admin/reconciliation-drafts/detail', function (\think\Request
 Route::get('api/v1/admin/reconciliation-drafts', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-reconciliation-drafts'); });
 Route::get('api/v1/merchant/reconciliation-drafts/detail', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-reconciliation-drafts',true); });
 Route::get('api/v1/merchant/reconciliation-drafts', function (\think\Request $request) { return \app\AuthApi::read($request,'merchant-reconciliation-drafts'); });
-Route::get('api/v1/provider/overview', function (\think\Request $request) { return \app\AuthApi::read($request,'provider-overview'); });
-Route::get('api/v1/provider/regions', function (\think\Request $request) { return \app\AuthApi::read($request,'provider-regions'); });
-Route::get('api/v1/provider/teams', function (\think\Request $request) { return \app\AuthApi::read($request,'provider-teams'); });
-Route::get('api/v1/provider/region-detail', function (\think\Request $request) { return \app\AuthApi::read($request,'provider-regions',true); });
-Route::get('api/v1/provider/team-detail', function (\think\Request $request) { return \app\AuthApi::read($request,'provider-teams',true); });
 Route::get('api/v1/admin/products/v2', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-products',false,true); });
 Route::get('api/v1/admin/products/v2/detail', function (\think\Request $request) { return \app\AuthApi::read($request,'admin-products',true,true); });
 require_once dirname(__DIR__) . '/app/AdminCatalogRead.php';

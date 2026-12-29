@@ -52,7 +52,6 @@ final class AuthApi
         'platform-admin' => ['admin-users','admin-merchants','admin-merchant-onboarding-requests','admin-stores','admin-products','admin-orders','admin-inventory','admin-contribution-accounts','admin-contribution-entries','admin-voucher-accounts','admin-voucher-intents','admin-voucher-batches','admin-providers','admin-regions','admin-teams','admin-rank-definitions','admin-rank-reviews','admin-tasks','admin-task-submissions','admin-ad-placements','admin-ad-reviews','admin-ad-view-reports','admin-video-content','admin-video-versions','admin-video-products','admin-video-reviews','admin-risk-cases','admin-risk-events','admin-refund-requests','admin-refund-events','admin-shipments','admin-shipment-events','admin-supply-suppliers','admin-supply-mappings','admin-supply-sync-drafts','admin-supply-audit-events','admin-reconciliation-drafts'],
         'merchant-owner' => ['merchant-stores','merchant-products','merchant-orders','merchant-inventory','merchant-contribution-accounts','merchant-contribution-entries','merchant-voucher-accounts','merchant-voucher-intents','merchant-concession-drafts','merchant-tip-intents','merchant-ad-content','merchant-ad-view-reports','merchant-video-content','merchant-video-versions','merchant-video-products','merchant-video-reviews','merchant-refund-requests','merchant-refund-events','merchant-shipments','merchant-shipment-events','merchant-supply-suppliers','merchant-supply-mappings','merchant-supply-sync-drafts','merchant-supply-audit-events','merchant-reconciliation-drafts','merchant-onboarding-requests','merchant-chat-sessions'],
         'merchant-staff' => ['merchant-stores','merchant-products'],
-        'provider-owner' => ['provider-overview','provider-regions','provider-teams'],
     ];
     private static function permissions(PDO $db, int $user, string $portal, ?int $merchant): array
     {
@@ -61,7 +60,7 @@ final class AuthApi
         } elseif ($portal === 'merchant' && $merchant !== null) {
             $roles = self::query($db, "SELECT r.code FROM merchant_members mm JOIN roles r ON r.id=mm.role_id JOIN merchants m ON m.id=mm.merchant_id WHERE mm.user_id=? AND mm.merchant_id=? AND m.status=1 AND r.scope='merchant' AND r.code IN ('merchant-owner','merchant-staff')", [$user,$merchant])->fetchAll(PDO::FETCH_COLUMN);
         } elseif ($portal === 'provider' && $merchant === null) {
-            $roles = self::query($db, "SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN service_providers sp ON sp.user_id=ur.user_id WHERE ur.user_id=? AND r.scope='provider' AND r.code='provider-owner' AND sp.status=1", [$user])->fetchAll(PDO::FETCH_COLUMN);
+            $roles = [];
         } else return [];
         $grants=[];
         foreach ($roles as $role) $grants=array_merge($grants,self::GRANTS[$role]??[]);
@@ -82,8 +81,11 @@ final class AuthApi
         }
         $login = trim($body['login']); $password = $body['password']; $portal = $body['portal'];
         $merchantPublic = $body['merchant'] ?? null;
-        if ($login === '' || strlen($login)>100 || strlen($password)<1 || strlen($password)>72 || str_contains($password,"\0") || !in_array($portal,['admin','merchant','provider'],true) ||
-            ($portal==='merchant' && (!is_string($merchantPublic) || strlen($merchantPublic)>36 || $merchantPublic==='')) ||
+        if ($merchantPublic === '') {
+            $merchantPublic = null;
+        }
+        if ($login === '' || strlen($login)>100 || strlen($password)<1 || strlen($password)>72 || str_contains($password,"\0") || !in_array($portal,['admin','merchant'],true) ||
+            ($portal==='merchant' && $merchantPublic!==null && (!is_string($merchantPublic) || strlen($merchantPublic)>36)) ||
             ($portal!=='merchant' && $merchantPublic!==null) ||
             ($portal==='provider' && (array_key_exists('provider_id',$body)||array_key_exists('role',$body)||array_key_exists('merchant_id',$body)))) {
             return self::error('INVALID_REQUEST',422);
@@ -106,9 +108,15 @@ final class AuthApi
             }
             $merchant = null;
             if ($portal==='merchant') {
-                $value = self::query($db,'SELECT id FROM merchants WHERE public_id=? AND status=1',[$merchantPublic])->fetchColumn();
-                if ($value === false) { $db->commit(); return self::error('FORBIDDEN',403); }
-                $merchant=(int)$value;
+                if (is_string($merchantPublic) && $merchantPublic !== '') {
+                    $value = self::query($db,'SELECT id FROM merchants WHERE public_id=? AND status=1',[$merchantPublic])->fetchColumn();
+                    if ($value === false) { $db->commit(); return self::error('FORBIDDEN',403); }
+                    $merchant=(int)$value;
+                } else {
+                    $rows = self::query($db,'SELECT DISTINCT m.id FROM merchant_members mm JOIN merchants m ON m.id=mm.merchant_id WHERE mm.user_id=? AND m.status=1',[(int)$row['user_id']])->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($rows)!==1) { $db->commit(); return self::error('FORBIDDEN',403); }
+                    $merchant=(int)$rows[0];
+                }
             }
             if (!self::permitted($db,(int)$row['user_id'],$portal,$merchant)) {
                 $db->commit(); return self::error('FORBIDDEN',403);
@@ -295,30 +303,8 @@ final class AuthApi
             }
 
             if ($v2Catalog) return self::catalogV2($db,$request,$kind,$merchant,$detail);
-            if ($kind==='provider-overview') {
-                $row=self::query($db,"SELECT CAST((SELECT COUNT(*) FROM provider_regions pr WHERE pr.provider_id=sp.id) AS CHAR) AS region_count,CAST((SELECT COUNT(*) FROM teams t WHERE t.provider_id=sp.id) AS CHAR) AS team_count,CAST((SELECT COUNT(*) FROM team_members tm WHERE tm.provider_id=sp.id) AS CHAR) AS membership_count FROM service_providers sp JOIN users u ON u.id=sp.user_id AND u.status=1 JOIN user_roles ur ON ur.user_id=sp.user_id JOIN roles ro ON ro.id=ur.role_id AND ro.scope='provider' AND ro.code='provider-owner' WHERE sp.user_id=? AND sp.status=1",[(int)$s['user_id']])->fetch();
-                if(!$row)return self::error('FORBIDDEN',403);
-                return self::ok($row);
-            }
-            if ($detail && in_array($kind,['provider-regions','provider-teams'],true)) {
-                $id=$request->get('record_id');
-                if(!is_string($id)||!preg_match('/^[1-9][0-9]{0,19}$/D',$id)||(strlen($id)===20&&strcmp($id,'18446744073709551615')>0))return self::error('INVALID_REQUEST',422);
-                $guard=" JOIN users u ON u.id=sp.user_id AND u.status=1 JOIN user_roles ur ON ur.user_id=sp.user_id JOIN roles ro ON ro.id=ur.role_id AND ro.scope='provider' AND ro.code='provider-owner' WHERE sp.user_id=? AND sp.status=1";
-                $db->beginTransaction();
-                if($kind==='provider-regions'){
-                    $select="SELECT CAST(r.id AS CHAR) AS id,r.code,r.name,r.level FROM provider_regions pr JOIN service_providers sp ON sp.id=pr.provider_id JOIN regions r ON r.id=pr.region_id".$guard;
-                    $record=self::query($db,$select." AND r.id=CAST(? AS UNSIGNED)",[(int)$s['user_id'],$id])->fetch();
-                    if(!$record){$db->commit();return self::error('NOT_FOUND',404);}
-                    $children=self::query($db,$select." AND r.parent_id=CAST(? AS UNSIGNED) ORDER BY r.id LIMIT 101",[(int)$s['user_id'],$id])->fetchAll();
-                }else{
-                    $select="SELECT CAST(t.id AS CHAR) AS id,t.name,p.name AS parent_name,CAST((SELECT COUNT(*) FROM team_members tm WHERE tm.provider_id=t.provider_id AND tm.team_id=t.id) AS CHAR) AS membership_count FROM teams t JOIN service_providers sp ON sp.id=t.provider_id LEFT JOIN teams p ON p.provider_id=t.provider_id AND p.id=t.parent_id".$guard;
-                    $record=self::query($db,$select." AND t.id=CAST(? AS UNSIGNED)",[(int)$s['user_id'],$id])->fetch();
-                    if(!$record){$db->commit();return self::error('NOT_FOUND',404);}
-                    $children=self::query($db,$select." AND t.parent_id=CAST(? AS UNSIGNED) ORDER BY t.id LIMIT 101",[(int)$s['user_id'],$id])->fetchAll();
-                }
-                $db->commit();
-                return self::ok(['record'=>$record,'children'=>array_slice($children,0,100),'truncated'=>count($children)>100]);
-            }
+
+
             // Legacy merchant detail is separately tenant-scoped; V2 may
             // be unavailable. Never fall through to platform or order detail.
             if ($detail && $kind==='merchant-products') {
@@ -613,8 +599,6 @@ final class AuthApi
                 'merchant-supply-audit-events'=>["SELECT CAST(x.id AS CHAR) AS id,m.public_id AS merchant_public_id,s.name AS supplier_name,x.operation,x.created_at FROM supply_audit_events x JOIN supply_suppliers s ON s.merchant_id=x.merchant_id AND s.id=x.supplier_id JOIN merchants m ON m.id=x.merchant_id WHERE x.merchant_id=? ORDER BY x.created_at DESC,x.id DESC",[$merchant]],
                 'admin-reconciliation-drafts'=>LedgerOpsRead::reconciliationDraftsSql(null,$reconState),
                 'merchant-reconciliation-drafts'=>LedgerOpsRead::reconciliationDraftsSql($merchant,$reconState),
-                'provider-regions'=>["SELECT CAST(r.id AS CHAR) AS id,r.code,r.name,r.level FROM provider_regions pr JOIN service_providers sp ON sp.id=pr.provider_id JOIN regions r ON r.id=pr.region_id JOIN user_roles ur ON ur.user_id=sp.user_id JOIN roles ro ON ro.id=ur.role_id AND ro.scope='provider' AND ro.code='provider-owner' JOIN users u ON u.id=sp.user_id AND u.status=1 WHERE sp.user_id=? AND sp.status=1 ORDER BY r.id",[(int)$s['user_id']]],
-                'provider-teams'=>["SELECT CAST(t.id AS CHAR) AS id,t.name,p.name AS parent_name,CAST((SELECT COUNT(*) FROM team_members tm WHERE tm.provider_id=t.provider_id AND tm.team_id=t.id) AS CHAR) AS membership_count FROM teams t JOIN service_providers sp ON sp.id=t.provider_id LEFT JOIN teams p ON p.provider_id=t.provider_id AND p.id=t.parent_id JOIN user_roles ur ON ur.user_id=sp.user_id JOIN roles ro ON ro.id=ur.role_id AND ro.scope='provider' AND ro.code='provider-owner' JOIN users u ON u.id=sp.user_id AND u.status=1 WHERE sp.user_id=? AND sp.status=1 ORDER BY t.id",[(int)$s['user_id']]],
                 'admin-users'=>['SELECT public_id,status,created_at FROM users ORDER BY created_at DESC,id DESC',[]],
                 'admin-merchants'=>['SELECT public_id,name,status FROM merchants ORDER BY created_at DESC,id DESC',[]],
                 'admin-stores'=>["SELECT CAST(s.id AS CHAR) AS id,m.public_id AS merchant_public_id,m.name AS merchant_name,s.name,s.status FROM stores s JOIN merchants m ON m.id=s.merchant_id ORDER BY s.id DESC",[]],

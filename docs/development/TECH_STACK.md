@@ -1,5 +1,17 @@
 # 价值电商技术栈（用户确认）
 
+## 2026-12-28 三端架构调整
+
+用户确认取消独立服务商工作台。
+
+- 保留平台管理后台、商家工作台、消费者APP。
+- 独立服务商端停止研发、构建及部署。
+- 保留平台服务商管理、区域代理、团队、会员权益及结算业务。
+- 保留历史数据库迁移及业务数据。
+- 历史独立端研发记录不再作为现行交付要求。
+- 本批远端CI及登录后完整业务验收待完成。
+
+
 ## 2026-12-14 当前交付基准
 按 [V1.1交付路线](RELEASE_ROADMAP_V1.1.md)，uni-app优先微信小程序目标，H5保留开发预览，正式H5及App发布二期；统一API与既定技术栈不变。
 
@@ -16,7 +28,7 @@
 ## 工程目录与端侧分工
 
 - apps/consumer-app/：uni-app，优先移动 APP，H5 可作为同源测试入口；具体发布目标另确认。
-- apps/merchant-workbench/、apps/provider-workbench/、apps/admin-console/：独立后台工作台源码，按 React + Ant Design 管理界面方向建设。商家及服务商是否另需移动端入口尚未确认；Ant Design 已确认采用 React 实现（antd），不采用 Ant Design Vue；具体兼容版本在工程初始化前验证并锁定。
+- apps/merchant-workbench/、apps/admin-console/：独立后台工作台源码，按 React + Ant Design 管理界面方向建设。商家及服务商是否另需移动端入口尚未确认；Ant Design 已确认采用 React 实现（antd），不采用 Ant Design Vue；具体兼容版本在工程初始化前验证并锁定。
 - services/backend/：ThinkPHP 8.1.x API 服务；Composer 锁定 8.1 系列具体经安全和兼容性验证的版本。PHP 运行时版本及扩展以实际依赖、支持状态和环境检测为准。
 - services/backend/contracts/：统一 API 契约，建议 OpenAPI；packages/shared/：适合跨端复用的类型、接口规范及工具，不强行共享不兼容的 UI 组件。
 - site/：当前已部署测试首页，保持现有路径，正式工程验收后再规划切换。
@@ -42,4 +54,4 @@
 实际检查 Node/包管理器、PHP/Composer/扩展、MySQL 5.7 可用性；建立锁文件、独立测试环境、接口健康检查、数据库连接与迁移测试、角色隔离测试。当前仅确认技术选型，未安装依赖、未初始化正式工程、未运行对应 CI。
 
 ## 后台框架确认（2026-12-04）
-商家工作台、服务商工作台、平台管理后台统一采用 React + Ant Design（antd），不采用 Vue 版本。消费者 APP 仍使用 uni-app。React、antd 和构建工具的具体版本在兼容性检查后锁定；本次仅确认技术选型，不代表依赖已安装或功能已测试。
+商家工作台、平台管理后台统一采用 React + Ant Design（antd），不采用 Vue 版本。消费者 APP 仍使用 uni-app。React、antd 和构建工具的具体版本在兼容性检查后锁定；本次仅确认技术选型，不代表依赖已安装或功能已测试。

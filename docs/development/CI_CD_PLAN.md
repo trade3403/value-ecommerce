@@ -1,5 +1,17 @@
 # CI/CD 计划
 
+## 2026-12-28 三端架构调整
+
+用户确认取消独立服务商工作台。
+
+- 保留平台管理后台、商家工作台、消费者APP。
+- 独立服务商端停止研发、构建及部署。
+- 保留平台服务商管理、区域代理、团队、会员权益及结算业务。
+- 保留历史数据库迁移及业务数据。
+- 历史独立端研发记录不再作为现行交付要求。
+- 本批远端CI及登录后完整业务验收待完成。
+
+
 ## 2026-12-14 当前交付基准
 按 [V1.1交付路线](RELEASE_ROADMAP_V1.1.md) 增加小程序构建、真机、真实交易/退款/对账、审核发布门禁；此为计划，未实现工作流或执行发布。
 
@@ -14,7 +26,7 @@
 
 Homepage CI 保持既有部署，触发路径限定 site/**，避免后台/数据库提交重跑源站部署。暂不将后台原型部署到域名。
 
-后续按研发阶段逐步增加 provider-ci、backend-ci、app-ci、integration-ci、deploy-ci。发布只使用经验证构建物，独立批准、健康检查、回滚。每次检查真实 Run、Job、日志；失败修复，完成后落库。Foundation CI 首轮已成功；与历史首页 CI 区分。
+后续按研发阶段逐步增加 backend-ci、app-ci、integration-ci、deploy-ci。发布只使用经验证构建物，独立批准、健康检查、回滚。每次检查真实 Run、Job、日志；失败修复，完成后落库。Foundation CI 首轮已成功；与历史首页 CI 区分。
 
 ## 首轮 Foundation CI 验证结果
 已验证研发 Commit `f4a22af1b8203a90a2dd0ec36e1a0c47e68b8fa7`，[Foundation CI Run 47362247985](https://github.com/2111854296/value-ecommerce/actions/runs/47362247985)，2026-12-04 15:13 UTC，completed/success（3/3 Job）。

@@ -16,7 +16,7 @@ async function login(name,merchant,hash){
  if(await logoutBtn.isVisible()){await logoutBtn.click();await loginBtn.waitFor();}
  await page.getByLabel('账号',{exact:true}).fill(name);
  await page.getByLabel('密码',{exact:true}).fill(process.env.VALUE_CI_PASSWORD);
- await page.getByLabel('商家编号',{exact:true}).fill(merchant);
+ {const field=page.getByLabel('商家编号',{exact:true});if(await field.count())await field.fill(merchant);}
  await page.getByRole('button',{name:'登录',exact:true}).click();
  return page;
 }

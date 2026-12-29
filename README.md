@@ -1,5 +1,17 @@
 # 第三代工具价值电商平台
 
+## 2026-12-28 三端架构调整
+
+用户确认取消独立服务商工作台。
+
+- 保留平台管理后台、商家工作台、消费者APP。
+- 独立服务商端停止研发、构建及部署。
+- 保留平台服务商管理、区域代理、团队、会员权益及结算业务。
+- 保留历史数据库迁移及业务数据。
+- 历史独立端研发记录不再作为现行交付要求。
+- 本批远端CI及登录后完整业务验收待完成。
+
+
 ## 2026-12-28 消费型礼包与会员大礼包基础能力（未提交，待 CI）
 平台后台礼包专区可关联商城商品并维护礼包内容。消费者可浏览礼包商品并走原购买流程，也可查看会员大礼包三项进度。奖励确认前不发放。8181 已部署 H5 `index-CmbxVGeZ.js` 和后台 `index-n-UpDJud.js`。详见消费者、后台与后端 STATUS。
 
@@ -75,7 +87,7 @@
 
 - [总研发计划](docs/development/MASTER_PLAN.md) · [45 天进度表](docs/development/DEVELOPMENT_SCHEDULE.md) · [技术栈](docs/development/TECH_STACK.md)
 - [数据库设计](docs/development/DATABASE_DESIGN.md) · [API 设计](docs/development/API_DESIGN.md) · [CI/CD 计划](docs/development/CI_CD_PLAN.md)
-- [平台后台](docs/development/admin-console/STATUS.md) · [商家工作台](docs/development/merchant-workbench/STATUS.md) · [后端](docs/development/backend/STATUS.md) · [服务商](docs/development/provider-workbench/STATUS.md) · [消费者 APP](docs/development/consumer-app/STATUS.md)
+- [平台后台](docs/development/admin-console/STATUS.md) · [商家工作台](docs/development/merchant-workbench/STATUS.md) · [后端](docs/development/backend/STATUS.md) · [消费者 APP](docs/development/consumer-app/STATUS.md)
 
 ## 2026-12-22 演示商品补上配送信息（未提交，待 CI）
 25 件演示商品详情原先都显示配送信息暂未提供，现已按后台已有选项写成快递配送、包邮。详见 [消费者 APP STATUS](docs/development/consumer-app/STATUS.md)。人工视觉和 CI 待验。
@@ -178,7 +190,6 @@
 
 - apps/admin-console：平台管理后台
 - apps/merchant-workbench：商家工作台
-- apps/provider-workbench：服务商工作台
 - apps/consumer-app：消费者 APP（最后开发）
 - services/backend：统一 API、数据库设计与测试
 - packages/shared：共享代码
@@ -1550,3 +1561,15 @@ production migration or B/C changes.
 已验收 `7d54166` / Run 50710971677；lifecycle HTTP 96。下一批：驳回审核 HTTP、并发紧急下架。不改 B/C、不部署。
 ### A-line rejected review CI / video UI + line refund review
 已验收 `acee4de` / Run 50711533773；lifecycle 96、reject/concurrency 57。当前未提交：视频管理工作区与明细退款审核；本地构建通过，CI/视觉待验。不改 B/C、不部署。
+
+
+## 2026-12-28 独立服务商端清理验收
+
+- 独立服务商前端、部署目录、登录、专属API及构建任务已移除或关闭。
+- 废弃查询代码已清理。
+- 总后台85项、商家后台74项回归测试通过。
+- 消费者APP本地测试及真实API模式构建通过。
+- 本地及公网废弃入口返回404。
+- 保留系统入口及抽查接口验证通过。
+- 未修改数据库，未重新部署其他三个端。
+- 完整登录业务验收及远端GitHub CI待核验。

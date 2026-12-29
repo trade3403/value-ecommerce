@@ -1,5 +1,17 @@
 # 价值电商研发总计划
 
+## 2026-12-28 三端架构调整
+
+用户确认取消独立服务商工作台。
+
+- 保留平台管理后台、商家工作台、消费者APP。
+- 独立服务商端停止研发、构建及部署。
+- 保留平台服务商管理、区域代理、团队、会员权益及结算业务。
+- 保留历史数据库迁移及业务数据。
+- 历史独立端研发记录不再作为现行交付要求。
+- 本批远端CI及登录后完整业务验收待完成。
+
+
 ## 2026-12-28 消费型礼包与会员大礼包基础能力（未提交，待 CI）
 消费型礼包已复用商城商品、库存、购物车和订单。普通会员大礼包已具备真实消费、实名状态、邀请关系和三项进度查询。奖励比例、达标时点、退款处理和会员礼包内容确认前，发放保持关闭。三个已下架数字礼包继续保留历史记录。详见消费者、后台与后端 STATUS。
 
@@ -43,7 +55,7 @@
 按用户确认，商家不再使用商家分类。商品保存、后台维护和商城/店铺浏览都只用商品分类。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)、[backend STATUS](backend/STATUS.md)、[consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
 
 ## 2026-12-22 刷新后保持登录（未提交，待 CI）
-三个后台和消费者端刷新后会恢复仍有效的登录。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)、[provider-workbench STATUS](provider-workbench/STATUS.md)、[consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
+三个后台和消费者端刷新后会恢复仍有效的登录。详见 [admin-console STATUS](admin-console/STATUS.md)、[merchant-workbench STATUS](merchant-workbench/STATUS.md)、[consumer-app STATUS](consumer-app/STATUS.md)。未提交、未跑 CI，人工视觉待验。
 
 ## 2026-12-21 商城分类改读总后台平台分类（未提交，待 CI）
 消费者分类页改为显示总后台维护的平台分类，不再显示测试店铺分类。详见 [consumer-app STATUS](consumer-app/STATUS.md)、[backend STATUS](backend/STATUS.md)、[admin-console STATUS](admin-console/STATUS.md)。未提交、未跑 CI，人工视觉待验。
@@ -132,7 +144,6 @@
 |---|---|
 | apps/consumer-app/ — 消费者 APP | [STATUS](consumer-app/STATUS.md) / [NEXT_TASKS](consumer-app/NEXT_TASKS.md) |
 | apps/merchant-workbench/ — 商家工作台 | [STATUS](merchant-workbench/STATUS.md) / [NEXT_TASKS](merchant-workbench/NEXT_TASKS.md) |
-| apps/provider-workbench/ — 服务商工作台 | [STATUS](provider-workbench/STATUS.md) / [NEXT_TASKS](provider-workbench/NEXT_TASKS.md) |
 | apps/admin-console/ — 平台管理后台 | [STATUS](admin-console/STATUS.md) / [NEXT_TASKS](admin-console/NEXT_TASKS.md) |
 | services/backend/ — 统一后端 | [STATUS](backend/STATUS.md) / [NEXT_TASKS](backend/NEXT_TASKS.md) |
 | packages/shared/ — 共享组件 | [共享前端状态](frontend-ui/STATUS.md) |
@@ -1645,3 +1656,15 @@ production migration or B/C changes.
 已验收 `7d54166` / [Run 50710971677](https://github.com/2111854296/value-ecommerce/actions/runs/50710971677)；lifecycle HTTP 96。下一批：驳回审核 HTTP、并发紧急下架。不改 B/C、不部署。
 ### A-line rejected review CI / video UI + line refund review
 已验收 `acee4de` / [Run 50711533773](https://github.com/2111854296/value-ecommerce/actions/runs/50711533773)；lifecycle 96、reject/concurrency 57。当前未提交：视频管理工作区与明细退款审核；本地构建通过，CI/视觉待验。不改 B/C、不部署。
+
+
+## 2026-12-28 独立服务商端清理验收
+
+- 独立服务商前端、部署目录、登录、专属API及构建任务已移除或关闭。
+- 废弃查询代码已清理。
+- 总后台85项、商家后台74项回归测试通过。
+- 消费者APP本地测试及真实API模式构建通过。
+- 本地及公网废弃入口返回404。
+- 保留系统入口及抽查接口验证通过。
+- 未修改数据库，未重新部署其他三个端。
+- 完整登录业务验收及远端GitHub CI待核验。

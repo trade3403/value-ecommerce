@@ -21,7 +21,7 @@ async function login(page,port,user,merchant){
  }
  await page.getByLabel('账号',{exact:true}).fill(user);
  await page.getByLabel('密码',{exact:true}).fill(password);
- if(merchant)await page.getByLabel('商家编号',{exact:true}).fill(merchant);
+ if(merchant){const field=page.getByLabel('商家编号',{exact:true});if(await field.count())await field.fill(merchant);}
  const submit=page.getByRole('button',{name:'登录',exact:true});
  await submit.waitFor({timeout:10000});
  const response=page.waitForResponse(r=>r.url().endsWith('/api/v1/auth/login')&&r.request().method()==='POST');

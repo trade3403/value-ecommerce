@@ -141,8 +141,6 @@ docker exec -i "$DB_CONTAINER" mysql -uroot value_ecommerce_ci -e "DELETE FROM r
 php ../tests/reconciliation_drafts.php
 
 # Separate provider fixtures run after all existing regression assertions.
-php ../tests/seed_provider_auth.php
-python3 ../tests/provider_auth.py || { cat "$work/server.log"; exit 1; }
 
 # Separate candidate draft validation, after the original V1/V2 and provider regression.
 if [[ "${VALUE_CI_USE_V2:-0}" == 1 ]]; then

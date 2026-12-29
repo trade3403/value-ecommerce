@@ -5,7 +5,6 @@ on:
     paths:
       - 'apps/admin-console/**'
       - 'apps/merchant-workbench/**'
-      - 'apps/provider-workbench/**'
       - 'services/backend/database/**'
       - 'services/backend/contracts/**'
       - 'services/backend/src/**'
@@ -37,21 +36,6 @@ jobs:
     defaults:
       run:
         working-directory: apps/merchant-workbench
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm install --ignore-scripts --no-audit --no-fund
-      - run: npm test
-      - run: npm run build
-  provider-build:
-    if: github.repository == '2111854296/value-ecommerce' && github.actor == '2111854296'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: apps/provider-workbench
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -271,7 +255,6 @@ jobs:
           python3 -m json.tool services/backend/contracts/dashboard.openapi.json > /dev/null
           python3 -m json.tool services/backend/contracts/supply-read.openapi.json > /dev/null
           python3 -m json.tool services/backend/contracts/reconciliation-read.openapi.json > /dev/null
-          python3 -m json.tool services/backend/contracts/provider-overview.openapi.json > /dev/null
           python3 -m json.tool services/backend/contracts/catalog-product-status.openapi.json > /dev/null
           python3 -m json.tool services/backend/contracts/c-dep-invoice-support-browse-store.openapi.json > /dev/null
           python3 -m json.tool services/backend/contracts/c-dep-video-local-life-review.openapi.json > /dev/null
@@ -346,9 +329,9 @@ jobs:
           extensions: mbstring, pdo_mysql
           tools: composer:v2
           coverage: none
-      - name: Build three portals and install real API
+      - name: Build two management portals and install real API
         run: |
-          for app in admin-console merchant-workbench provider-workbench; do
+          for app in admin-console merchant-workbench; do
             (cd "apps/$app" && npm install --ignore-scripts --no-audit --no-fund && npm run build)
           done
           (cd services/backend/src && composer install --no-interaction --prefer-dist --no-progress)
@@ -440,9 +423,9 @@ jobs:
           extensions: mbstring, pdo_mysql, gd, fileinfo
           tools: composer:v2
           coverage: none
-      - name: Build three portals and install real API
+      - name: Build two management portals and install real API
         run: |
-          for app in admin-console merchant-workbench provider-workbench; do
+          for app in admin-console merchant-workbench; do
             (cd "apps/$app" && npm install --ignore-scripts --no-audit --no-fund && npm run build)
           done
           (cd services/backend/src && composer install --no-interaction --prefer-dist --no-progress)
@@ -512,7 +495,7 @@ jobs:
           retention-days: 7
 
   origin-ai-photo-stage:
-    needs: [admin-build, merchant-build, provider-build, database-migration, backend-api, browser-integration, backend-api-v2, browser-integration-v2, db-v2-upgrade-proof]
+    needs: [admin-build, merchant-build, database-migration, backend-api, browser-integration, backend-api-v2, browser-integration-v2, db-v2-upgrade-proof]
     if: >-
       github.repository == '2111854296/value-ecommerce' && github.actor == '2111854296' &&
       github.ref == 'refs/heads/dev/initial-homepage' && github.event_name == 'push' &&
